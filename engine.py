@@ -2,38 +2,27 @@
 
 import hashlib
 import os
-import re
 import sqlite3
 import stat
 import time
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import groupby
-from importlib.util import source_from_cache
-from functools import lru_cache
 from pathlib import Path
 
 import ntfs
+import verdict
 
 GIB = 1024 ** 3
 DAY = 86400
 REPARSE = 0x400
 OFFLINE_OR_RECALL = 0x1000 | 0x40000 | 0x400000
-PROTECTED_ATTRS = 0x1 | 0x2 | 0x4
 SAMPLE = 256 * 1024
 BLOCK = 4 * 1024 * 1024
-PROTECTED_NAMES = {
-    '$recycle.bin', 'system volume information', 'windows', 'windows.old',
-    'program files', 'program files (x86)', 'programdata', 'recovery',
-    'windowsapps', '.git', 'node_modules', '.venv', 'wp system', 'wpsystem',
-}
-PYTHON_BUILD_DIR = re.compile(r'temp\..+[-.]cpython-\d+(?:[._-].*)?$', re.IGNORECASE)
-PYTHON_BUILD_EXTENSIONS = {'.o', '.obj', '.exp', '.ilk', '.pdb', '.lib', '.a', '.d', '.res', '.pch', '.tlog'}
-
 SCHEMA = """
 CREATE TABLE files (
     id INTEGER PRIMARY KEY, path TEXT UNIQUE, folder TEXT, name TEXT, ext TEXT,
-    kind TEXT, advice TEXT, reason TEXT, size INTEGER, mtime INTEGER, ctime INTEGER
+    kind TEXT, what TEXT, advice TEXT, reason TEXT, size INTEGER, mtime INTEGER, ctime INTEGER
 );
 CREATE TABLE folders (path TEXT PRIMARY KEY, parent TEXT, size INTEGER, count INTEGER);
 CREATE TABLE issues (id INTEGER PRIMARY KEY, path TEXT, reason TEXT);
@@ -46,171 +35,35 @@ CREATE INDEX folders_parent ON folders(parent, size DESC);
 CREATE INDEX duplicates_digest ON duplicates(digest);
 """
 
-FILE_TYPES = {
-    '影片': 'mp4 mkv mov avi wmv m4v webm mts m2ts ts mpg mpeg flv',
-    '照片與設計': 'jpg jpeg png gif webp heic heif tiff raw dng cr2 nef arw psd psb ai svg',
-    '音訊': 'mp3 wav flac aac m4a ogg opus aiff',
-    '壓縮檔': 'zip rar 7z tar gz bz2 xz zst tgz',
-    '安裝程式與映像': 'iso img msi msix appx exe cab',
-    '虛擬機與容器': 'vhd vhdx vmdk vdi qcow qcow2 ova ovf avhdx',
-    '備份與郵件': 'bak backup tib wim esd pst ost bkf',
-    '資料庫與資料集': 'db sqlite sqlite3 mdb accdb ldf mdf sql parquet h5 feather csv',
-    '文件': 'pdf doc docx ppt pptx xls xlsx txt md rtf odt epub',
-    '程式與專案': 'py js tsx c cpp cs rs go json ipynb sln blend prproj aep drp',
-    '模型與資源': 'gguf safetensors pt onnx ckpt pth pak bundle asset unitypackage',
-    '日誌與傾印': 'log dmp etl',
-}
-EXTENSIONS = {f'.{ext}': kind for kind, extensions in FILE_TYPES.items()
-              for ext in extensions.split()}
-SENSITIVE_KINDS = {
-    '虛擬機與容器': '可能是虛擬機的磁碟或快照。請從虛擬機或容器工具確認用途。',
-    '備份與郵件': '可能是備份、系統映像或郵件資料。確認保留政策及復原需求。',
-    '資料庫與資料集': '可能是應用程式或專案正在使用的資料。先確認來源和備份。',
-    '程式與專案': '可能是專案檔或來源素材。先確認依賴和備份。',
-    '模型與資源': '可能是模型或遊戲資源。先確認應用程式的依賴。',
-}
-
-
-def normal(path):
-    return os.path.normcase(os.path.abspath(path))
+RECYCLABLE = (verdict.GREEN, verdict.AMBER)
+normal = verdict.normal
 
 
 def within(path, root):
-    prefix = root.rstrip(os.sep) + os.sep
-    return path == root or path.startswith(prefix)
+    return verdict.within(path, root)
 
 
-class Policy:
-    def __init__(self):
-        home = Path.home()
-        local = Path(os.environ.get('LOCALAPPDATA') or home / 'AppData' / 'Local')
-        self.temp = normal(local / 'Temp')
-        self.local = normal(local)
-        self.personal = [normal(home / name) for name in (
-            'Downloads', 'Documents', 'Desktop', 'Videos', 'Pictures', 'Music')]
-        self.protected = [normal(os.environ[key]) for key in (
-            'WINDIR', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'APPDATA')
-            if os.environ.get(key)]
-        self.cloud = [normal(value) for key, value in os.environ.items()
-                      if key.lower().startswith('onedrive') and value and os.path.isabs(value)]
-        self.now = time.time()
-        self.folder_rules = lru_cache(maxsize=512)(self._folder_rules)
-        windows = Path(os.environ.get('WINDIR', r'C:\Windows'))
-        program_data = Path(os.environ.get('ProgramData', r'C:\ProgramData'))
-        self.system_areas = {
-            normal(windows / 'Temp'): ('Windows 暫存', '系統及安裝程式的暫存。請到 Windows 儲存空間的暫存檔頁面檢查。'),
-            normal(windows / 'SoftwareDistribution' / 'Download'): ('Windows Update', 'Windows Update 的下載區，可能仍有待安裝更新。請用 Windows 儲存空間或磁碟清理。'),
-            normal(windows / 'SoftwareDistribution' / 'DeliveryOptimization' / 'Cache'): ('傳遞最佳化', 'Windows 更新與應用程式共用的下載快取。請用磁碟清理的「傳遞最佳化檔案」。'),
-            normal(windows / 'ServiceProfiles' / 'NetworkService' / 'AppData' / 'Local' / 'Microsoft' / 'Windows' / 'DeliveryOptimization' / 'Cache'): ('傳遞最佳化', 'Windows 更新與應用程式共用的下載快取。請用磁碟清理的「傳遞最佳化檔案」。'),
-            normal(windows / 'Installer'): ('安裝維護快取', 'Windows Installer 維護快取，修復、更新或解除安裝時可能需要。'),
-            normal(program_data / 'Package Cache'): ('安裝維護快取', '安裝程式的維護快取，修復或解除安裝時可能需要。'),
-            normal(program_data / 'Microsoft' / 'ClickToRun'): ('Office 更新', 'Office Click-to-Run 的更新和維護資料。請從 Office 帳戶頁面或組織管理工具確認。'),
-        }
-        for key in ('ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432'):
-            if root := os.environ.get(key):
-                office = Path(root) / 'Microsoft Office' / 'Updates'
-                self.system_areas[normal(office / 'Download')] = (
-                    'Office 更新', 'Office Click-to-Run 的 Download 下載區。請先在 Office 的「檔案 → 帳戶」確認更新狀態。')
-                self.system_areas[normal(office / 'Apply')] = (
-                    'Office 更新', 'Office Click-to-Run 的 Apply 待套用區。可能仍在等待安裝，請先查看 Office 更新狀態。')
-
-    @staticmethod
-    def cloud_name(name):
-        return name.startswith(('onedrive', 'dropbox', 'icloud')) or name == 'google drive'
-
-    def _folder_rules(self, folder):
-        location = normal(folder)
-        parts = Path(location).parts[1:]
-        system = next((rule for root, rule in self.system_areas.items() if within(location, root)), None)
-        cloud = any(map(self.cloud_name, parts)) or any(within(location, root) for root in self.cloud)
-        protected = any(part in PROTECTED_NAMES for part in parts) or any(within(location, root) for root in self.protected)
-        local = within(location, self.local)
-        cache = False
-        if local:
-            relative = Path(os.path.relpath(location, self.local)).parts
-            browser = relative[:3] in {('google', 'chrome', 'user data'),
-                                      ('microsoft', 'edge', 'user data'),
-                                      ('bravesoftware', 'brave-browser', 'user data')}
-            chromium = browser and len(relative) >= 5 and relative[4] in {'cache', 'code cache', 'gpucache'}
-            firefox = relative[:3] == ('mozilla', 'firefox', 'profiles') and len(relative) >= 5 and relative[4] == 'cache2'
-            cache = chromium or firefox or relative[:1] in {('d3dscache',), ('crashdumps',)} or within(location, self.temp)
-        personal = any(within(location, root) for root in self.personal)
-        return parts, system, cloud, protected, local, cache, personal, self.generated(parts)
+class Policy(verdict.Judge):
+    """Scan-time classifier: what a file is and whether it can be deleted."""
 
     def classify(self, path, meta, folder=None, name=None, ext=None):
-        path = os.fspath(path)
-        name = name or os.path.basename(path)
-        ext = os.path.splitext(name)[1].lower() if ext is None else ext
-        parts, system, cloud, protected, local, cache, personal, generated = self.folder_rules(folder or os.path.dirname(path))
-        kind = EXTENSIONS.get(ext, '其他檔案')
-        attrs = getattr(meta, 'st_file_attributes', 0)
-        if system:
-            return system[0], '唯讀', system[1]
-        python_artifact = self.python_artifact(path, parts, ext)
-        if python_artifact:
-            generated = python_artifact[:2]
-        evidence = '\n' + python_artifact[1] if python_artifact else ''
-        if generated:
-            kind, generated_reason = generated
-        name = name.lower()
-        if cloud or self.cloud_name(name):
-            return kind, '唯讀', '同步資料。請用雲端程式的釋出空間功能，以免同步刪除。' + evidence
-        if attrs & PROTECTED_ATTRS or protected or name in PROTECTED_NAMES:
-            return kind, '唯讀', '系統、隱藏、唯讀或應用程式管理的檔案。請用 Windows 設定或原程式管理。' + evidence
-        if local:
-            if cache:
-                if self.now - meta.st_mtime < 7 * DAY:
-                    return '暫存與快取', '近期暫存', '最近 7 天有修改，可能仍在使用。'
-                return '暫存與快取', '清理候選', '已知暫存、可重建快取或當機傾印。請先關閉相關程式。'
-            return kind, '唯讀', '應用程式資料。請從原程式清除或解除安裝。' + evidence
-        if ('appdata' in parts or name == 'appdata') and not personal:
-            return kind, '唯讀', '應用程式資料。請從原程式管理。' + evidence
-        if generated:
-            return kind, python_artifact[2] if python_artifact else '需確認用途', generated_reason
-        if kind in SENSITIVE_KINDS:
-            return kind, '需確認用途', SENSITIVE_KINDS[kind]
-        if personal:
-            if 'downloads' in parts and kind == '安裝程式與映像':
-                return kind, '逐一確認', '下載的安裝程式或映像。若已安裝，請確認是否還需要離線重裝或保留舊版本。'
-            return kind, '逐一確認', '個人檔案。確認內容、備份及是否仍有專案引用後再整理。'
-        return kind, '需確認用途', '請檢查來源、用途和備份。可在檔案總管開啟位置。'
+        kind, what, advice, reason = self.judge(path, meta, folder, name, ext)
+        return kind, advice, reason, what
 
-    @staticmethod
-    def python_artifact(path, directories, ext):
-        if ext in {'.pyc', '.pyo'}:
-            kind = 'Python 位元組碼'
-            if ext == '.pyc' and directories[-1:] == ('__pycache__',):
-                try:
-                    source = source_from_cache(path)
-                    meta = checked_stat(source)
-                    if stat.S_ISREG(meta.st_mode):
-                        return kind, f'找到對應原始碼：{source}。Python 可重新產生這份快取。', '可重建'
-                except (ValueError, OSError):
-                    pass
-                return kind, '位元組碼快取，這次無法確認對應的 .py 原始碼，請先保留。', '需確認用途'
-            return kind, '獨立的 Python 位元組碼，可能是只發佈 .pyc 的模組或舊版快取，請先確認用途。', '需確認用途'
-        if ext in PYTHON_BUILD_EXTENSIONS and any(
-            first == 'build' and PYTHON_BUILD_DIR.fullmatch(second)
-            for first, second in zip(directories, directories[1:])
-        ):
-            return ('Python 編譯中間檔', '位於 Python 擴充模組的 build/temp.* 建置目錄。'
-                    '物件檔和偵錯資料通常可重新建置，請先確認原始碼和工具鏈。', '需確認用途')
-        return None
 
-    @staticmethod
-    def generated(directories):
-        pairs = set(zip(directories, directories[1:]))
-        if (set(directories) & {'.pytest_cache', '.mypy_cache', '.ruff_cache', '.turbo', '.vite'} or
-                pairs & {('.next', 'cache'), ('node_modules', '.cache'), ('huggingface', 'hub')}):
-            return '開發快取', '可重建的工具快取。清除後可能重新編譯、重新下載模型或失去離線使用能力。'
-        for index, folder in enumerate(directories[:-1]):
-            if folder == 'comfyui' and directories[index + 1] == 'temp':
-                return 'ComfyUI 暫存', 'ComfyUI 的預覽或中間產物。先關閉 ComfyUI、確認是否仍需保留。'
-            if folder == 'comfyui' and directories[index + 1] == 'output':
-                return 'ComfyUI 輸出', 'ComfyUI 輸出可能是作品或包含工作流。請看內容再決定是否歸檔。'
-        if set(directories) & {'.ipynb_checkpoints', 'wandb', 'lightning_logs'}:
-            return '開發與訓練產物', '可能含筆記本備份、訓練日誌或檢查點。請確認實驗能否重現及是否仍有用途。'
-        return None
+def link_reason(path, meta):
+    """Explain why a link or cloud placeholder is skipped, naming the link target."""
+    attrs = getattr(meta, 'st_file_attributes', 0)
+    if attrs & REPARSE:
+        try:
+            target = os.readlink(path).removeprefix('\\\\?\\')
+        except (OSError, ValueError):
+            target = None
+        kind = '資料夾連結' if stat.S_ISDIR(meta.st_mode) else '符號連結'
+        if target:
+            return f'{kind} → {target}。實際檔案在目標位置，掃到那裡時已計入，這裡略過以免重複計算。'
+        return f'{kind}或掛載點。實際資料在別處，這裡略過以免重複計算。'
+    return '雲端預留項目：只存在雲端、沒有下載到這台電腦，不佔本機空間。'
 
 
 def unsafe_attributes(meta):
@@ -273,7 +126,8 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                        SET size=excluded.size, count=excluded.count'''
 
     def flush():
-        connection.executemany('INSERT INTO files VALUES (NULL,?,?,?,?,?,?,?,?,?,?)', files)
+        connection.executemany('INSERT INTO files(path, folder, name, ext, kind, advice, reason, what, size, mtime, ctime) '
+                               'VALUES (?,?,?,?,?,?,?,?,?,?,?)', files)
         connection.executemany(upsert_folder, folders)
         files.clear()
         folders.clear()
@@ -375,14 +229,14 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                 try:
                     meta = entry.stat(follow_symlinks=False)
                     if unsafe_attributes(meta) or entry.is_symlink():
-                        issue(entry.path, '連結、掛載點或雲端預留項目')
+                        issue(entry.path, link_reason(entry.path, meta))
                     elif stat.S_ISDIR(meta.st_mode):
                         stack.append(Frame(entry.path, frame.path, scandir(entry.path)))
                     elif stat.S_ISREG(meta.st_mode):
                         ext = os.path.splitext(lower_name)[1]
-                        kind, advice, reason = policy.classify(entry.path, meta, frame.path, entry.name, ext)
+                        kind, advice, reason, what = policy.classify(entry.path, meta, frame.path, entry.name, ext)
                         files.append((entry.path, frame.path, entry.name, ext, kind, advice,
-                                      reason, *snapshot(meta)))
+                                      reason, what, *snapshot(meta)))
                         count += 1
                         total += meta.st_size
                         frame.count += 1
@@ -572,17 +426,17 @@ def cleanup_plan(connection, volume, target, cancel, allocation):
                 first_value(f.path) OVER (
                     PARTITION BY d.digest
                     ORDER BY CASE WHEN substr(f.path, 1, ?) COLLATE NOCASE <> ? THEN 0
-                                  WHEN d.links <> 1 OR f.advice NOT IN ('清理候選', '逐一確認') THEN 1 ELSE 2 END,
+                                  WHEN d.links <> 1 OR f.advice NOT IN ('可刪除', '看情況') THEN 1 ELSE 2 END,
                              f.mtime, f.path
                 ) AS keep
             FROM files f JOIN duplicates d ON f.id=d.id
         )
-        SELECT f.*, r.keep, CASE WHEN f.advice='清理候選' THEN '快取' ELSE '重複副本' END AS action
+        SELECT f.*, r.keep, CASE WHEN f.advice='可刪除' THEN '可刪除' ELSE '重複副本' END AS action
         FROM files f LEFT JOIN ranked r ON f.id=r.id
-        WHERE (f.advice='清理候選' OR (f.advice='逐一確認' AND r.keep <> f.path))
+        WHERE (f.advice='可刪除' OR (f.advice='看情況' AND r.keep <> f.path))
           AND NOT (r.keep IS NOT NULL AND r.keep=f.path)
           AND substr(f.path, 1, ?) COLLATE NOCASE = ?
-        ORDER BY CASE WHEN f.advice='清理候選' THEN 0 ELSE 1 END, f.size DESC, f.id
+        ORDER BY CASE WHEN f.advice='可刪除' THEN 0 ELSE 1 END, f.size DESC, f.id
     ''', (len(volume_prefix), volume_prefix, len(volume_prefix), volume_prefix))
     rows = []
     total = skipped = 0

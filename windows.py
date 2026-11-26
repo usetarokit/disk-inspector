@@ -42,6 +42,20 @@ def drives():
             for kind in [kernel.GetDriveTypeW(ct.c_wchar_p(root))] if kind in (2, 3)]
 
 
+def downloads_folder():
+    """The user's real Downloads folder, which may have been moved to another drive."""
+    try:
+        pointer = ct.c_wchar_p()
+        folder_id = guid('374de290-123f-4565-9164-39c4925e467b')  # FOLDERID_Downloads
+        if ct.windll.shell32.SHGetKnownFolderPath(ct.byref(folder_id), 0, None, ct.byref(pointer)) == 0:
+            path = pointer.value
+            ct.windll.ole32.CoTaskMemFree(pointer)
+            return path
+    except (AttributeError, OSError):
+        pass
+    return os.path.join(os.path.expanduser('~'), 'Downloads')
+
+
 def reveal(path, directory=False):
     if directory:
         os.startfile(path)

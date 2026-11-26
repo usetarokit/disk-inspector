@@ -1,6 +1,7 @@
 """TaroKit Disk Inspector desktop UI for Windows 10 and 11."""
 
 import csv
+import json
 import math
 import os
 import queue
@@ -15,8 +16,11 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import aipage
 import comfy
+import devpages
 import engine
+import verdict
 import windows
 
 
@@ -24,8 +28,10 @@ BG, PANEL, LINE = '#f4f6fa', '#ffffff', '#dfe5ef'
 NAV, NAV_HOVER, ACCENT = '#142238', '#263b59', '#2056bc'
 INK, MUTED, PALE = '#16243a', '#53627a', '#eaf1ff'
 FONT = 'Microsoft JhengHei UI'
-APP_TITLE = 'TaroKit 磁碟巡覽'
-VERSION = '0.1.2'
+APP_TITLE = 'TaroKit AI開發人員磁碟巡覽'
+TAGLINE = '記憶體硬體好貴啊！'
+VERSION = '0.2.0'
+DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = Path(__file__).resolve().parent / 'assets'
@@ -33,10 +39,8 @@ PAGE = 250
 MODES = {
     'overview': ('空間總覽', '查看容量和佔用最多的資料夾。'),
     'growth': ('空間變化', '用同一範圍的基準，找出這次新出現、變大或變小的檔案。'),
-    'plan': ('清理計畫', '先看已知快取，再看可逐一確認的重複副本。'),
-    'large': ('大檔案', '按大小排序，逐筆檢查用途和整理建議。'),
-    'cache': ('暫存與快取', '依已知位置辨識快取、暫存與傾印檔。'),
-    'dev': ('AI 開發產物', '查看開發快取、訓練紀錄與 ComfyUI 中間產物。'),
+    'plan': ('清理計畫', '依目標容量，先列可刪除的檔案，再列已比對的重複副本。'),
+    'large': ('大檔案', '每個檔案標出「這是什麼」：綠色可以刪，橘色看你需不需要，紅色不要直接刪。'),
     'models': ('ComfyUI 模型', '以你提供的工作流和模型資料夾核對檔名引用。'),
     'dupes': ('重複檔案', '對達到門檻的檔案進行完整 SHA-256 內容比對。'),
     'types': ('檔案類型', '按副檔名推定種類，查看每一類的總量。'),
@@ -44,18 +48,26 @@ MODES = {
     'old': ('久未修改', '顯示超過指定天數未修改的檔案。'),
     'downloads': ('下載資料夾', '檢視下載項目、舊安裝程式和壓縮檔。'),
     'all': ('全部檔案', '搜尋檔名、路徑或副檔名。'),
-    'issues': ('略過的項目', '顯示前 200 筆掃描記錄及前 200 筆比對記錄。'),
+    'issues': ('略過的項目', '沒有計入的項目和原因：多半是連結（實際檔案在別處，已計入）、沒有權限或雲端預留檔。最多顯示 200 筆。'),
 }
-FILE_COLUMNS = [('name', '檔名', 225), ('size', '大小', 88), ('kind', '類型', 110),
-                ('advice', '整理建議', 98), ('mtime', '最後修改', 100), ('folder', '位置', 330)]
+PAGES = {'quick': '一鍵清理', 'projects': '開發專案產物', 'ai': 'AI 模型'}
+NAVIGATION = (('清理', ('quick', 'projects', 'ai', 'models')),
+              ('磁碟分析（需掃描）', ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')))
+VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
+                  verdict.RED: ('#8b1d1d', '#fdeceb')}
+VERDICT_FILTERS = ('全部', '只看可刪除', '只看看情況', '只看不能刪')
+# ComfyUI reference status → verdict colour: unused models are the deletion candidates.
+MODEL_COLORS = {'未找到直接引用': verdict.GREEN, '同名待核對': verdict.AMBER, '缺工作流證據': verdict.AMBER,
+                '有直接引用': verdict.RED, '引用檔未找到': verdict.AMBER}
+FILE_COLUMNS = [('name', '檔名', 240), ('size', '大小', 88), ('what', '這是什麼', 250),
+                ('advice', '可以刪嗎', 92), ('mtime', '最後修改', 96), ('folder', '位置', 330)]
 AGE_LABELS = ('30 天內', '30–89 天', '90–364 天', '365 天以上')
-DEV_KINDS = ('Python 位元組碼', 'Python 編譯中間檔', '開發快取', '開發與訓練產物', 'ComfyUI 暫存', 'ComfyUI 輸出')
 
 
 def pretty(size):
     amount = float(size)
-    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
-        if amount < 1024 or unit == 'TiB':
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if amount < 1024 or unit == 'TB':
             return f'{amount:,.0f} {unit}' if unit == 'B' else f'{amount:,.2f} {unit}'
         amount /= 1024
 
@@ -101,7 +113,8 @@ def show_splash(root):
     splash.artwork = logo(splash, 'taro-l.png', 120)
     tk.Label(surface, image=splash.artwork, bg=paper, bd=0).pack(pady=(px(root, 30), px(root, 10)))
     tk.Label(surface, text='TaroKit', bg=paper, fg=purple, font=('Segoe UI', 13, 'bold')).pack()
-    tk.Label(surface, text='磁碟巡覽', bg=paper, fg='#30223f', font=(FONT, 26, 'bold')).pack()
+    tk.Label(surface, text='AI開發人員磁碟巡覽', bg=paper, fg='#30223f', font=(FONT, 22, 'bold')).pack(padx=px(root, 24))
+    tk.Label(surface, text=TAGLINE, bg=paper, fg=purple, font=(FONT, 11, 'bold')).pack(pady=(px(root, 6), 0))
     tk.Label(surface, text='正在啟動…', bg=paper, fg='#665874', font=(FONT, 10)).pack(pady=(px(root, 12), px(root, 24)))
     splash.update_idletasks()
     width = max(px(root, 420), splash.winfo_reqwidth())
@@ -152,8 +165,10 @@ class App:
         self.model_roots, self.workflow_roots = [], []
         self.model_filter = tk.StringVar(value='全部結果')
         self.model_summary = None
-        self.cache_filter = tk.StringVar(value='全部來源')
-        self.dev_filter = tk.StringVar(value='全部類型')
+        self.verdict_filter = tk.StringVar(value='全部')
+        self.large_threshold = tk.StringVar(value='0.5')
+        self.pages = {}
+        self.page_count = (None, None)
         self.drive_list = windows.drives()
         self.cancel = threading.Event()
         self.events = queue.Queue()
@@ -175,7 +190,7 @@ class App:
         self.scope = tk.StringVar(value='所有本機固定磁碟')
         self.fast_scan = tk.BooleanVar(value=True)
         self.selected_folder = ''
-        self.threshold = tk.StringVar(value='2')
+        self.threshold = tk.StringVar(value='1')
         self.days = tk.StringVar(value='365')
         self.search = tk.StringVar()
         self.query_text = ''
@@ -192,7 +207,7 @@ class App:
         self.brand_mark = logo(self.root, 'taro-s.png', 32)
         brand = tk.PhotoImage(master=self.root, file=BRAND_ASSETS / 'taro-s.png')
         self.root.iconphoto(True, self.brand_mark, brand.subsample(16), brand.subsample(4))
-        width, height = fit_window(root, 1320, 850)
+        width, height = fit_window(root, 1360, 880)
         self.compact = width < px(root, 1140)
         self.short_window = height < px(root, 560)
         self.root.geometry(f'{width}x{height}')
@@ -201,7 +216,9 @@ class App:
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.style()
         self.build()
-        self.show('overview')
+        self.restore_scan()
+        self.restore_models()
+        self.show('quick')
         self.root.after(80, self.poll)
 
     def style(self):
@@ -222,7 +239,7 @@ class App:
 
     def build(self):
         unit = lambda size: px(self.root, size)
-        side = tk.Frame(self.root, bg=NAV, width=unit(186))
+        side = tk.Frame(self.root, bg=NAV, width=unit(206))
         side.pack(side='left', fill='y')
         side.pack_propagate(False)
         brand = tk.Frame(side, bg=NAV)
@@ -231,7 +248,8 @@ class App:
         brand_text = tk.Frame(brand, bg=NAV)
         brand_text.pack(side='left', fill='x', expand=True)
         tk.Label(brand_text, text='TaroKit', bg=NAV, fg='#c9b6e7', font=('Segoe UI', 9, 'bold'), anchor='w').pack(fill='x')
-        tk.Label(brand_text, text='磁碟巡覽', bg=NAV, fg='white', font=(FONT, 15, 'bold'), anchor='w').pack(fill='x')
+        tk.Label(brand_text, text='AI開發人員\n磁碟巡覽', bg=NAV, fg='white', font=(FONT, 13, 'bold'), anchor='w', justify='left').pack(fill='x')
+        tk.Label(side, text=TAGLINE, bg=NAV, fg='#c9b6e7', font=(FONT, 9), anchor='w').pack(fill='x', padx=unit(18), pady=(0, unit(8)))
         button(side, 'Windows 儲存空間', lambda: self.shell('ms-settings:storagesense')).pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(12)))
         button(side, '開啟資源回收筒', lambda: self.shell('shell:RecycleBinFolder')).pack(side='bottom', fill='x', padx=unit(12), pady=unit(7))
         button(side, f'關於 · {VERSION}', self.about).pack(side='bottom', fill='x', padx=unit(12))
@@ -262,16 +280,24 @@ class App:
         nav_items.bind('<Configure>', update_navigation)
         for widget in (nav_canvas, nav_items):
             widget.bind('<MouseWheel>', scroll_navigation)
-        for key, (title, _) in MODES.items():
-            item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#d9e4f4',
-                             bd=0, relief='flat', activebackground=NAV_HOVER, activeforeground='white',
-                             font=(FONT, 10, 'bold'), command=lambda mode=key: self.show(mode))
-            item.pack(fill='x', padx=unit(10), ipady=unit(5), pady=1)
-            item.bind('<MouseWheel>', scroll_navigation)
-            self.nav[key] = item
+        for section, keys in NAVIGATION:
+            header = tk.Label(nav_items, text=section, bg=NAV, fg='#8ea3c2', font=(FONT, 9), anchor='w')
+            header.pack(fill='x', padx=unit(16), pady=(unit(10), unit(2)))
+            header.bind('<MouseWheel>', scroll_navigation)
+            for key in keys:
+                title = PAGES.get(key) or MODES[key][0]
+                item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#d9e4f4',
+                                 bd=0, relief='flat', activebackground=NAV_HOVER, activeforeground='white',
+                                 font=(FONT, 10, 'bold'), command=lambda mode=key: self.show(mode))
+                item.pack(fill='x', padx=unit(10), ipady=unit(4), pady=1)
+                item.bind('<MouseWheel>', scroll_navigation)
+                self.nav[key] = item
 
-        main = tk.Frame(self.root, bg=BG, padx=unit(16 if self.compact else 22), pady=unit(10 if self.compact else 16))
-        main.pack(side='left', fill='both', expand=True)
+        outer = tk.Frame(self.root, bg=BG, padx=unit(16 if self.compact else 22), pady=unit(10 if self.compact else 16))
+        outer.pack(side='left', fill='both', expand=True)
+        self.outer = outer
+        main = tk.Frame(outer, bg=BG)
+        self.scan_view = main
         top = ttk.Frame(main)
         top.pack(fill='x')
         ttk.Label(top, text='掃描範圍').pack(side='left', padx=(0, 8))
@@ -294,7 +320,7 @@ class App:
 
         cards = tk.Frame(main, bg=BG)
         cards.pack(fill='x', pady=(0, 13))
-        for index, title in enumerate(('已掃描檔案', '檔案總大小', '快取清理候選', '重複副本大小')):
+        for index, title in enumerate(('已掃描檔案', '檔案總大小', '綠色：可以刪', '重複副本大小')):
             card = tk.Frame(cards, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
                             padx=unit(12), pady=unit(3 if self.short_window else 7))
             card.grid(row=0, column=index, sticky='nsew', padx=(0, 7 if index < 3 else 0))
@@ -308,8 +334,6 @@ class App:
         self.title.pack(side='left')
         self.breadcrumb = ttk.Label(heading, foreground=MUTED)
         self.breadcrumb.pack(side='left', padx=12)
-        self.back_button = button(heading, '上一層', self.back)
-        self.back_button.pack(side='right')
         self.subtitle = ttk.Label(main, foreground=MUTED)
         self.subtitle.pack(fill='x', pady=(1, 7))
 
@@ -318,7 +342,9 @@ class App:
         search = ttk.Entry(self.tools, textvariable=self.search, width=22)
         search.pack(side='left')
         search.bind('<Return>', lambda _: self.apply_filter())
-        button(self.tools, '搜尋', self.apply_filter).pack(side='left', padx=(4, 9))
+        button(self.tools, '搜尋', self.apply_filter).pack(side='left', padx=(4, 4))
+        self.back_button = button(self.tools, '↑ 上一層', self.back)
+        self.back_button.pack(side='left', padx=(0, 9))
         if self.compact:
             self.criteria = ttk.Frame(main)
         else:
@@ -344,7 +370,8 @@ class App:
         table_frame.rowconfigure(0, weight=1)
         table_frame.columnconfigure(0, weight=1)
         self.table.tag_configure('stripe', background='#f5f8fc')
-        self.table.tag_configure('candidate', foreground='#156146')
+        for advice, (color, background) in VERDICT_COLORS.items():
+            self.table.tag_configure(advice, foreground=color, background=background)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.describe_selection())
         self.table.bind('<Double-1>', self.activate_row)
 
@@ -375,7 +402,7 @@ class App:
         table_frame.pack(fill='both', expand=True)
 
         def wrap_main(event):
-            length = max(1, event.width - 2 * int(main.cget('padx')))
+            length = max(1, event.width)
             self.scope_path.configure(wraplength=max(1, length - self.fast_check.winfo_reqwidth() - unit(8)))
             for label in (self.subtitle, detail, status):
                 label.configure(wraplength=length)
@@ -581,7 +608,7 @@ class App:
             if event == 'done':
                 if self.db is not None:
                     self.db.close()
-                    self.database.unlink(missing_ok=True)
+                    remove_database(self.database)
                 self.database = self.pending_database
                 self.db = engine.connect(self.database)
                 self.db.execute('PRAGMA journal_mode=WAL')
@@ -593,8 +620,10 @@ class App:
                 elapsed = time.monotonic() - self.scan_started
                 modes = ' ｜ '.join(f'{root} {method}' for root, method in methods.items()) or scope
                 self.status.set(f'{label} · {elapsed:.1f} 秒 · 略過 {self.skipped:,} 項 · {modes}')
+                self.scan_scope = scope
+                self.remember_scan()
             else:
-                self.pending_database.unlink(missing_ok=True)
+                remove_database(self.pending_database)
                 self.folder = None
                 self.show(self.mode)
         elif job == 'compare' and event == 'done':
@@ -618,6 +647,12 @@ class App:
             self.page = 0
         elif job == 'models' and event == 'done':
             self.model_summary = value
+            try:
+                (self.index_directory / 'model-audit.json').write_text(json.dumps(
+                    {'time': time.time(), 'summary': list(value[:4]), 'models': self.model_roots,
+                     'workflows': self.workflow_roots}, ensure_ascii=False), encoding='utf-8')
+            except OSError:
+                pass
             self.status.set(f'模型 {value[0]:,} 個 · 工作流或 PNG {value[1]:,} 個 · 找不到的引用 {value[2]:,} 個 · 略過 {value[3]:,} 個')
             self.page = 0
         elif job == 'cleanup' and event == 'done':
@@ -640,6 +675,58 @@ class App:
         self.update_cards()
         self.refresh()
 
+    def remember_scan(self):
+        meta = {'database': self.database.name, 'count': self.count, 'total': self.total, 'skipped': self.skipped,
+                'date': self.scan_date, 'partial': self.partial, 'scope': getattr(self, 'scan_scope', ''),
+                'choice': self.scope.get(), 'folder': self.selected_folder}
+        try:
+            (self.index_directory / 'last-scan.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+        except OSError:
+            pass
+
+    def restore_scan(self):
+        """Show the previous scan right away; a new scan only starts when the user asks."""
+        try:
+            meta = json.loads((self.index_directory / 'last-scan.json').read_text(encoding='utf-8'))
+            database = self.index_directory / meta['database']
+            if not database.is_file():
+                return
+            connection = engine.connect(database)
+        except (OSError, ValueError, KeyError, sqlite3.Error):
+            return
+        try:
+            columns = {row[1] for row in connection.execute('PRAGMA table_info(files)')}
+            if 'what' not in columns:
+                raise sqlite3.Error('older index format')
+            connection.execute('PRAGMA journal_mode=WAL')
+            groups, reclaim = connection.execute(
+                'SELECT count(*), coalesce(sum(r), 0) FROM (SELECT max(reclaim) AS r FROM duplicates GROUP BY digest)').fetchone()
+        except sqlite3.Error:
+            connection.close()
+            return
+        self.database, self.db = database, connection
+        self.count, self.total, self.skipped = meta['count'], meta['total'], meta['skipped']
+        self.scan_date, self.partial = meta['date'], meta.get('partial', False)
+        self.scan_scope = meta.get('scope', '')
+        if meta.get('folder'):
+            self.selected_folder = meta['folder']
+        if meta.get('choice') in ('所有本機固定磁碟', '自訂資料夾', *[path for path, _ in self.drive_list]):
+            self.scope.set(meta['choice'])
+        if groups:
+            self.dupe_summary = (0, groups, reclaim, 0)
+        when = datetime.fromtimestamp(self.scan_date / 1e9).strftime('%Y-%m-%d %H:%M')
+        state = '（部分結果）' if self.partial else ''
+        self.status.set(f'顯示 {when} 的掃描結果{state} · {self.scan_scope} · 要更新請按「開始掃描」。')
+        self.update_cards()
+
+    def restore_models(self):
+        try:
+            meta = json.loads((self.index_directory / 'model-audit.json').read_text(encoding='utf-8'))
+            self.model_summary = (*meta['summary'], [])
+            self.model_roots, self.workflow_roots = meta.get('models', []), meta.get('workflows', [])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
     def update_cards(self):
         if self.db is None:
             for metric in self.metrics:
@@ -647,7 +734,7 @@ class App:
             return
         self.metrics[0].set(f'{self.count:,}')
         self.metrics[1].set(pretty(self.total))
-        cache = self.db.execute("SELECT coalesce(sum(size), 0) FROM files WHERE advice='清理候選'").fetchone()[0]
+        cache = self.db.execute("SELECT coalesce(sum(size), 0) FROM files WHERE advice=?", (verdict.GREEN,)).fetchone()[0]
         self.metrics[2].set(pretty(cache))
         self.metrics[3].set(pretty(self.dupe_summary[2]) if self.dupe_summary else '—')
 
@@ -670,7 +757,7 @@ class App:
             return max(1, round(value * engine.GIB))
         except ValueError:
             if not quiet:
-                messagebox.showerror('門檻無效', '請輸入大於 0 且不超過 100,000 的 GiB 數字，可用小數。', parent=self.root)
+                messagebox.showerror('門檻無效', '請輸入大於 0 且不超過 100,000 的 GB 數字，可用小數，例如 0.5 代表 500 MB。', parent=self.root)
             return None
 
     def old_days(self, quiet=False):
@@ -684,15 +771,34 @@ class App:
                 messagebox.showerror('天數無效', '請輸入 1 至 36,500 的整數。', parent=self.root)
             return None
 
+    def page_for(self, mode):
+        if mode not in self.pages:
+            factory = {'quick': devpages.QuickClean, 'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels}[mode]
+            self.pages[mode] = factory(self.outer, self)
+        return self.pages[mode]
+
     def show(self, mode, *, folder=None, kind=None, age=None):
+        for key, widget in self.nav.items():
+            widget.configure(bg=NAV_HOVER if key == mode else NAV)
+        if mode in PAGES:
+            self.scan_view.pack_forget()
+            for page in self.pages.values():
+                page.frame.pack_forget()
+            page = self.page_for(mode)
+            page.frame.pack(fill='both', expand=True)
+            if hasattr(page, 'ensure'):
+                page.ensure()
+            return
+        for page in self.pages.values():
+            page.frame.pack_forget()
+        if not self.scan_view.winfo_manager():
+            self.scan_view.pack(fill='both', expand=True)
         self.mode = mode
         self.file_folder, self.type_filter, self.age_filter = folder, kind, age
         self.page = 0
         self.sort = ('rank', False) if mode == 'plan' else ('delta', True) if mode == 'growth' else ('size', True)
         self.search.set('')
         self.query_text = ''
-        for key, widget in self.nav.items():
-            widget.configure(bg=NAV_HOVER if key == mode else NAV)
         title, subtitle = MODES[mode]
         self.title.configure(text=title)
         self.subtitle.configure(text=subtitle)
@@ -701,7 +807,8 @@ class App:
         self.compare_button.pack_forget()
         self.chart.pack_forget()
         if mode in ('large', 'dupes', 'old'):
-            label, variable = ('至少幾天', self.days) if mode == 'old' else ('最小 GiB', self.threshold)
+            label, variable = (('至少幾天', self.days) if mode == 'old' else ('最小 GB', self.large_threshold)
+                               if mode == 'large' else ('最小 GB', self.threshold))
             ttk.Label(self.criteria, text=label).pack(side='left', padx=(0, 4))
             entry = ttk.Entry(self.criteria, textvariable=variable, width=7)
             entry.pack(side='left')
@@ -718,25 +825,25 @@ class App:
         if mode == 'plan':
             ttk.Combobox(self.criteria, textvariable=self.plan_volume, width=5, state='readonly',
                          values=[path for path, _ in self.drive_list]).pack(side='left')
-            ttk.Label(self.criteria, text='目標 GiB').pack(side='left', padx=5)
+            ttk.Label(self.criteria, text='目標 GB').pack(side='left', padx=5)
             ttk.Entry(self.criteria, textvariable=self.target, width=6).pack(side='left')
             button(self.criteria, '產生計畫', self.make_plan, True).pack(side='left', padx=6)
-        if mode == 'cache':
-            select = ttk.Combobox(self.criteria, textvariable=self.cache_filter, state='readonly', width=14,
-                                  values=('全部來源', '暫存與快取', 'Windows 暫存', 'Windows Update', '傳遞最佳化', 'Office 更新', '安裝維護快取'))
+        if mode in ('large', 'all', 'downloads', 'old', 'dupes'):
+            ttk.Label(self.criteria, text='顯示').pack(side='left', padx=(10, 4))
+            select = ttk.Combobox(self.criteria, textvariable=self.verdict_filter, state='readonly', width=11,
+                                  values=VERDICT_FILTERS)
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
-        if mode == 'dev':
-            select = ttk.Combobox(self.criteria, textvariable=self.dev_filter, state='readonly', width=18,
-                                  values=('全部類型', *DEV_KINDS))
-            select.pack(side='left')
-            select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
+            for advice, (color, background) in VERDICT_COLORS.items():
+                tk.Label(self.criteria, text=f' ● {advice} ', fg=color, bg=background, font=(FONT, 9, 'bold')).pack(side='left', padx=(6, 0))
         if mode == 'models':
             button(self.criteria, '範圍與比對…', self.model_scope, True).pack(side='left', padx=(0, 6))
             select = ttk.Combobox(self.criteria, textvariable=self.model_filter, state='readonly', width=15,
                                   values=('全部結果', '有直接引用', '同名待核對', '未找到直接引用', '引用檔未找到', '缺工作流證據'))
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
+            if self.model_summary is None and not self.job:
+                self.root.after(150, self.auto_model_audit)
         if self.compact:
             if self.criteria.winfo_children():
                 self.criteria.pack(fill='x', pady=(0, 7), before=self.table_frame)
@@ -744,8 +851,18 @@ class App:
                 self.criteria.pack_forget()
         self.refresh()
 
+    def auto_model_audit(self):
+        if self.mode != 'models' or self.job or self.model_summary is not None:
+            return
+        self.status.set('正在偵測本機的 ComfyUI、Stability Matrix 與共享模型資料夾…')
+        found_models, found_workflows = comfy.discover([path for path, fixed in self.drive_list if fixed])
+        if found_models and found_workflows:
+            self.start_model_audit(found_models, found_workflows)
+        else:
+            self.status.set('沒有自動找到 ComfyUI。按「範圍與比對」手動加入模型和工作流資料夾。')
+
     def apply_filter(self):
-        if self.mode == 'large' and self.minimum() is None:
+        if self.mode == 'large' and self.minimum(variable=self.large_threshold) is None:
             return
         if self.mode == 'old' and self.old_days() is None:
             return
@@ -832,25 +949,18 @@ class App:
             columns = [('digest', '比對組別', 107), *columns, ('reclaim', '整組副本大小', 122)]
         elif mode == 'large':
             where.append('size >= ?')
-            values.append(self.minimum(quiet=True) or 2 * engine.GIB)
-        elif mode == 'cache':
-            if self.cache_filter.get() == '全部來源':
-                where.append("kind IN ('暫存與快取','Windows 暫存','Windows Update','傳遞最佳化','Office 更新','安裝維護快取')")
-            else:
-                where.append('kind=?')
-                values.append(self.cache_filter.get())
-        elif mode == 'dev':
-            if self.dev_filter.get() == '全部類型':
-                where.append(f"kind IN ({','.join('?' for _ in DEV_KINDS)})")
-                values.extend(DEV_KINDS)
-            else:
-                where.append('kind=?')
-                values.append(self.dev_filter.get())
+            values.append(self.minimum(quiet=True, variable=self.large_threshold) or engine.GIB // 2)
         elif mode == 'old':
             where.append('mtime <= ?')
             values.append(int((time.time() - (self.old_days(quiet=True) or 365) * engine.DAY) * 1_000_000_000))
         elif mode == 'downloads':
-            where.append("instr(lower(replace(folder, '\\', '/') || '/'), '/downloads/') > 0")
+            # Range scans on the indexed path column; instr() over every row took seconds.
+            roots = self.download_roots()
+            ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in roots) or '0'
+            base = f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) SELECT f.* FROM f'
+            for root in roots:
+                prefix = root.rstrip(os.sep) + os.sep
+                values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
         elif mode == 'growth':
             base = 'SELECT f.*, g.previous, g.delta, g.change FROM files f JOIN growth g ON f.id=g.id'
             columns = [('change', '變化', 95), ('delta', '增減大小', 110), ('previous', '之前大小', 100), *columns]
@@ -866,11 +976,31 @@ class App:
         if self.age_filter is not None:
             where.append(f'({bins}) = ?')
             values.extend([*cutoffs, self.age_filter])
+        choice = self.verdict_filter.get()
+        if choice != '全部' and mode in ('large', 'all', 'downloads', 'old', 'dupes'):
+            where.append('advice=?')
+            values.append(choice.removeprefix('只看'))
         if search:
             where.append('instr(lower(path), ?) > 0')
             values.append(search)
         order = 'd.reclaim DESC, d.digest, ' if mode == 'dupes' and key != 'digest' else ''
         return columns, self.sorted_query(base, where, key, descending, columns, 'f.id', order), values
+
+    def download_roots(self):
+        connection = self.result_db
+        if connection is None:
+            return []
+        roots = []
+        home = windows.downloads_folder()
+        row = (connection.execute('SELECT path FROM folders WHERE path=?', (home,)).fetchone()
+               or connection.execute('SELECT path FROM folders WHERE path=? COLLATE NOCASE', (home,)).fetchone())
+        if row:
+            roots.append(row[0])
+        for row in connection.execute('''SELECT path FROM folders WHERE parent IS NULL OR parent IN
+                                         (SELECT path FROM folders WHERE parent IS NULL)'''):
+            if Path(row[0]).name.lower() in ('download', 'downloads', '下載') and row[0] not in roots:
+                roots.append(row[0])
+        return roots
 
     @staticmethod
     def where_sql(where):
@@ -901,6 +1031,10 @@ class App:
             return value if export else value[:10]
         if key == 'age':
             return AGE_LABELS[value]
+        if key == 'advice' and not export and value in VERDICT_COLORS:
+            return f'● {value}'
+        if key == 'what' and value is None:
+            return ''
         if export and isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
             return "'" + value
         return value
@@ -975,8 +1109,10 @@ class App:
                               anchor='e' if key in {'size', 'count', 'reclaim'} else 'w')
         for index, row in enumerate(rows[:PAGE]):
             tags = ('stripe',) if index % 2 else ()
-            if 'advice' in row.keys() and row['advice'] == '清理候選':
-                tags += ('candidate',)
+            if 'advice' in row.keys() and row['advice'] in VERDICT_COLORS:
+                tags = (row['advice'],)
+            elif self.mode == 'models' and row['status'] in MODEL_COLORS:
+                tags = (MODEL_COLORS[row['status']],)
             iid = self.table.insert('', 'end', values=[self.formatted(key, row[key]) for key, _, _ in columns], tags=tags)
             self.rows[iid] = row
         self.table.yview_moveto(vertical if preserve_scroll else 0)
@@ -984,7 +1120,7 @@ class App:
             self.table.xview_moveto(horizontal)
         self.next_button.state(['!disabled'] if len(rows) > PAGE else ['disabled'])
         self.prev_button.state(['!disabled'] if self.page else ['disabled'])
-        self.page_text.set(f'第 {self.page + 1} 頁' if rows or self.page else '')
+        self.page_text.set(self.page_label(connection, statement, values, live=self.job == 'scan') if rows or self.page else '')
         self.chart_data = chart_data
         self.draw_chart()
         if not rows:
@@ -992,20 +1128,31 @@ class App:
             if self.job == 'scan' and self.mode != 'models':
                 empty = '掃描中，目前還沒有符合這個檢視的項目。'
             elif self.mode == 'dupes' and self.db is not None and self.dupe_summary is None:
-                empty = '設定最小 GiB，再按「比對內容」。'
+                empty = '設定最小 GB，再按「比對內容」。'
             elif self.mode == 'models' and self.model_summary is None:
-                empty = '按「範圍與比對」選擇模型和工作流資料夾。'
-            elif self.mode == 'cache' and self.db is not None:
-                category = self.cache_filter.get()
-                for location, (kind, _) in engine.Policy().system_areas.items():
-                    if category != kind:
-                        continue
-                    issue = self.db.execute('SELECT reason FROM issues WHERE lower(path)=? LIMIT 1', (location,)).fetchone()
-                    if issue:
-                        empty = f'這次掃描略過 {location}\n{issue[0]}'
-                        break
+                empty = '正在自動偵測 ComfyUI；沒找到時請按「範圍與比對」選擇模型和工作流資料夾。'
             self.empty_text = empty
         self.describe_selection()
+
+    def page_label(self, connection, statement, values, live=False):
+        """'3 / 100 頁'. The total is counted once per query, with a time limit on huge filters."""
+        key = (statement, tuple(values), self.scan_date, self.count)
+        if self.page_count[0] != key or live:
+            total = None
+            deadline = time.monotonic() + (0.05 if live else 1.5)
+            connection.set_progress_handler(lambda: time.monotonic() >= deadline, 10000)
+            try:
+                total = connection.execute(f'SELECT count(*) FROM ({statement})', values).fetchone()[0]
+            except sqlite3.OperationalError:
+                total = None
+            finally:
+                connection.set_progress_handler(None, 0)
+            self.page_count = (key, total)
+        total = self.page_count[1]
+        if total is None:
+            return f'第 {self.page + 1} 頁'
+        pages = max(1, math.ceil(total / PAGE))
+        return f'{self.page + 1} / {pages:,} 頁 · 共 {total:,} 筆'
 
     def draw_chart(self):
         unit = lambda size: px(self.root, size)
@@ -1064,14 +1211,14 @@ class App:
         rows = self.selection()
         files = rows and 'advice' in rows[0].keys()
         reveal = rows and 'path' in rows[0].keys() and self.mode != 'issues'
-        eligible = files and all(row['advice'] in ('清理候選', '逐一確認') for row in rows)
+        eligible = files and all(row['advice'] in engine.RECYCLABLE for row in rows)
         self.reveal_button.state(['!disabled'] if reveal else ['disabled'])
         self.recycle_button.state(['!disabled'] if eligible and not self.job else ['disabled'])
         self.keep_button.state(['!disabled'] if len(rows) == 1 and 'keep' in rows[0].keys() and rows[0]['keep'] else ['disabled'])
         self.references_button.state(['!disabled'] if len(rows) == 1 and self.mode == 'models' else ['disabled'])
         if len(rows) == 1 and files:
             row = rows[0]
-            outline = f"{row['reason']}\n{row['path']}"
+            outline = f"{row['advice']} · {row['what']}：{row['reason']}\n{row['path']}"
             if 'keep' in row.keys() and row['keep']:
                 outline += f"\n建議保留：{row['keep']}"
             self.detail.set(outline)
@@ -1356,7 +1503,7 @@ class App:
 
     def preview(self):
         rows = self.selection()
-        if self.job or not rows or any(row['advice'] not in ('清理候選', '逐一確認') for row in rows):
+        if self.job or not rows or any(row['advice'] not in engine.RECYCLABLE for row in rows):
             return
         dialog = tk.Toplevel(self.root)
         dialog.title('確認移至資源回收筒')
@@ -1414,7 +1561,7 @@ class App:
                     self.report(index + 1, len(rows), 0, path)
                     try:
                         meta = engine.checked_file(row)
-                        if meta.st_nlink != 1 or policy.classify(path, meta)[1] not in ('清理候選', '逐一確認'):
+                        if meta.st_nlink != 1 or policy.classify(path, meta)[1] not in engine.RECYCLABLE:
                             raise OSError('目前位置、屬性或硬連結數量不允許由 App 移動')
                         match = connection.execute('SELECT digest FROM duplicates WHERE id=?', (row['id'],)).fetchone()
                         if match:
@@ -1466,15 +1613,36 @@ class App:
         self.launch('cleanup', '正在重新確認選取的檔案…', task)
 
 
+def remove_database(path):
+    for suffix in ('', '-wal', '-shm', '-journal'):
+        Path(str(path) + suffix).unlink(missing_ok=True)
+
+
+def clean_index_directory(directory):
+    """Remove scan databases left by interrupted scans; keep the one the last scan points to."""
+    keep = None
+    try:
+        keep = json.loads((directory / 'last-scan.json').read_text(encoding='utf-8')).get('database')
+    except (OSError, ValueError, AttributeError):
+        pass
+    for path in directory.glob('scan-*.sqlite'):
+        if path.name != keep:
+            try:
+                remove_database(path)
+            except OSError:
+                pass
+
+
 def main():
     if sys.platform != 'win32':
         raise SystemExit('本程式需要 Windows 10 或 11。')
     windows.enable_dpi_awareness()
     root = tk.Tk()
     root.tk.call('tk', 'scaling', windows.system_dpi() / 72)
-    with tempfile.TemporaryDirectory(prefix='disk-inspector-') as directory:
-        launch_with_splash(root, directory)
-        root.mainloop()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    clean_index_directory(DATA_DIR)
+    launch_with_splash(root, DATA_DIR)
+    root.mainloop()
 
 
 if __name__ == '__main__':

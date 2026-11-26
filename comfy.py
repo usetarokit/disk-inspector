@@ -21,12 +21,63 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS models (
 );'''
 
 
+CATEGORY_FOLDERS = {'checkpoints', 'loras', 'vae', 'clip', 'unet', 'diffusion_models', 'text_encoders', 'controlnet',
+                    'upscale_models', 'embeddings', 'clip_vision', 'ipadapter', 'stablediffusion', 'lora'}
+YAML_PATH = re.compile(r'^\s*([A-Za-z0-9_\-]+)\s*:\s*["\']?([A-Za-z]:[\\/][^"\'#\r\n]*?)["\']?\s*$')
+
+
+def is_dir(path):
+    try:
+        return Path(path).is_dir()
+    except OSError:
+        return False
+
+
+def looks_like_models(path):
+    try:
+        names = {entry.name.lower() for entry in os.scandir(path) if entry.is_dir()}
+    except OSError:
+        return False
+    return len(names & CATEGORY_FOLDERS) >= 2
+
+
+def yaml_paths(path):
+    """Absolute folders named in a ComfyUI extra_model_paths-style YAML file (no YAML library needed)."""
+    found = []
+    try:
+        lines = Path(path).read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        match = YAML_PATH.match(line)
+        if not match:
+            continue
+        key, value = match[1].lower(), match[2].strip().rstrip('\\/')
+        if key == 'base_path':
+            found.append(('base', value))
+        elif key != 'custom_nodes':
+            found.append(('model', value))
+    return found
+
+
 def discover(drive_roots):
-    """Find common local ComfyUI layouts and show the resolved paths to the user."""
-    parents = [Path.home(), Path.home() / 'Documents', *map(Path, drive_roots)]
-    groups = (('models',), ('user', 'workflows', 'output'))
-    result = ({}, {})
+    """Find ComfyUI, ComfyUI Desktop and Stability Matrix layouts; return (model roots, workflow roots)."""
+    home = Path.home()
+    parents = [home, home / 'Documents', *map(Path, drive_roots)]
+    models, workflows, installs = {}, {}, {}
     visited = set()
+
+    def add(bucket, path):
+        if is_dir(path):
+            resolved = str(Path(path).resolve())
+            bucket[normal(resolved)] = resolved
+
+    def install(root):
+        installs[normal(root)] = str(root)
+        add(models, Path(root) / 'models')
+        for name in ('user', 'workflows', 'output'):
+            add(workflows, Path(root) / name)
+
     for parent in parents:
         roots = [(parent, 0)]
         while roots:
@@ -34,22 +85,45 @@ def discover(drive_roots):
             if normal(root) in visited:
                 continue
             visited.add(normal(root))
-            if depth:
-                for names, locations in zip(groups, result):
-                    for name in names:
-                        try:
-                            folder = (root / name).resolve(strict=True)
-                            if folder.is_dir():
-                                locations[normal(folder)] = str(folder)
-                        except OSError:
-                            continue
+            name = root.name.lower()
+            if depth and name.startswith('comfyui'):
+                install(root)
+            if depth and name in ('data',) and is_dir(root / 'Packages'):
+                # Stability Matrix: shared models in Data/Models, packages in Data/Packages/<name>.
+                add(models, root / 'Models')
+                try:
+                    for package in (root / 'Packages').iterdir():
+                        if package.name.lower().startswith('comfyui') and package.is_dir():
+                            install(package)
+                except OSError:
+                    pass
+            if depth == 1 and name in ('model', 'models', 'ai-models', 'sd-models') and looks_like_models(root):
+                add(models, root)
             if depth < 3:
                 try:
-                    roots.extend((entry, depth + 1) for entry in root.iterdir()
-                                 if entry.name.lower().startswith('comfyui') and entry.is_dir())
+                    roots.extend((entry, depth + 1) for entry in root.iterdir() if entry.is_dir() and (
+                        entry.name.lower().startswith(('comfyui', 'stabilitymatrix', 'stablematrix'))
+                        or entry.name.lower() in ('data', 'model', 'models', 'ai-models', 'sd-models')
+                        or depth == 0 and entry.name.lower() in ('ai', 'sd', 'stable-diffusion')))
                 except OSError:
                     continue
-    return tuple(sorted(values.values()) for values in result)
+    appdata = os.environ.get('APPDATA')
+    configs = [Path(appdata) / 'ComfyUI' / 'extra_models_config.yaml'] if appdata else []
+    configs += [Path(root) / 'extra_model_paths.yaml' for root in installs.values()]
+    for config in configs:
+        for kind, value in yaml_paths(config):
+            if kind == 'base':
+                if is_dir(Path(value) / 'models'):
+                    install(Path(value))
+                elif looks_like_models(value):
+                    add(models, value)
+            elif is_dir(value):
+                add(models, value)
+    # Drop roots nested inside another root so each file is counted once.
+    model_roots = sorted(models.values(), key=len)
+    model_roots = [path for index, path in enumerate(model_roots)
+                   if not any(within(normal(path), normal(other)) for other in model_roots[:index])]
+    return sorted(model_roots), sorted(workflows.values())
 
 
 def candidates(roots, extensions, exclude, cancel, issue, alias=None):
