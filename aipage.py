@@ -41,7 +41,7 @@ class AiModels(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 12, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.delete_button = ttk.Button(row, text='移除已勾選…', style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')

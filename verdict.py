@@ -48,7 +48,7 @@ COMFY_CATEGORIES = {
     'photomaker': 'PhotoMaker', 'model_patches': '模型補丁', 'latent_upscale_models': 'Latent 放大',
 }
 SYSTEM_FILES = {
-    'pagefile.sys': ('Windows 分頁檔', '虛擬記憶體，由 Windows 管理。要縮小請到「系統 → 進階系統設定 → 效能 → 虛擬記憶體」。'),
+    'pagefile.sys': ('Windows 分頁檔', '虛擬記憶體，由 Windows 管理，不能直接刪。選取這一列，下方會依你的記憶體用量建議大小。'),
     'swapfile.sys': ('Windows 交換檔', 'UWP 應用程式的虛擬記憶體，由 Windows 管理。'),
     'hiberfil.sys': ('Windows 休眠檔', '不用休眠時，以管理員執行 powercfg /h off 會自動移除（同時停用快速啟動）。'),
     'memory.dmp': ('系統當機傾印', None),

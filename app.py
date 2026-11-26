@@ -20,17 +20,19 @@ import aipage
 import comfy
 import devpages
 import engine
+import memory
 import verdict
 import windows
 
 
-BG, PANEL, LINE = '#f4f6fa', '#ffffff', '#dfe5ef'
-NAV, NAV_HOVER, ACCENT = '#142238', '#263b59', '#2056bc'
-INK, MUTED, PALE = '#16243a', '#53627a', '#eaf1ff'
+BG, PANEL, LINE = '#f7f5f9', '#ffffff', '#ded8e5'
+NAV, NAV_HOVER, ACCENT = '#302639', '#493955', '#694b88'
+INK, MUTED, PALE = '#30263b', '#685e72', '#efe8f6'
 FONT = 'Microsoft JhengHei UI'
+BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
 APP_TITLE = 'TaroKit AI開發人員磁碟巡覽'
-TAGLINE = '記憶體硬體好貴啊！'
-VERSION = '0.2.0'
+TAGLINE = '記憶體、硬碟好貴啊！'
+VERSION = '0.2.1'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
@@ -50,7 +52,7 @@ MODES = {
     'all': ('全部檔案', '搜尋檔名、路徑或副檔名。'),
     'issues': ('略過的項目', '沒有計入的項目和原因：多半是連結（實際檔案在別處，已計入）、沒有權限或雲端預留檔。最多顯示 200 筆。'),
 }
-PAGES = {'quick': '一鍵清理', 'projects': '開發專案產物', 'ai': 'AI 模型'}
+PAGES = {'quick': '一鍵清理', 'projects': '開發專案產物', 'ai': 'AI 模型', 'about': '關於'}
 NAVIGATION = (('清理', ('quick', 'projects', 'ai', 'models')),
               ('磁碟分析（需掃描）', ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')))
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
@@ -110,7 +112,7 @@ def show_splash(root):
     surface = tk.Frame(splash, bg=paper, highlightbackground='#cfc0dd', highlightthickness=1)
     surface.pack(fill='both', expand=True)
     tk.Frame(surface, bg=purple, height=px(root, 4)).pack(fill='x')
-    splash.artwork = logo(splash, 'taro-l.png', 120)
+    splash.artwork = logo(splash, 'disk-inspector.png', 120)
     tk.Label(surface, image=splash.artwork, bg=paper, bd=0).pack(pady=(px(root, 30), px(root, 10)))
     tk.Label(surface, text='TaroKit', bg=paper, fg=purple, font=('Segoe UI', 13, 'bold')).pack()
     tk.Label(surface, text='AI開發人員磁碟巡覽', bg=paper, fg='#30223f', font=(FONT, 22, 'bold')).pack(padx=px(root, 24))
@@ -151,6 +153,41 @@ def launch_with_splash(root, index_directory):
     return splash
 
 
+class AboutPage:
+    """Shown in the content area instead of a separate window."""
+
+    def __init__(self, parent, app):
+        self.frame = tk.Frame(parent, bg=BG)
+        unit = lambda size: px(app.root, size)
+        tk.Label(self.frame, text='關於', bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w').pack(fill='x')
+        card = tk.Frame(self.frame, bg=PANEL, highlightbackground=LINE, highlightthickness=1, padx=unit(24), pady=unit(20))
+        card.pack(fill='x', pady=(unit(10), 0))
+        head = tk.Frame(card, bg=PANEL)
+        head.pack(fill='x')
+        self.artwork = logo(app.root, 'disk-inspector.png', 72)
+        tk.Label(head, image=self.artwork, bg=PANEL, bd=0).pack(side='left', padx=(0, unit(16)))
+        text = tk.Frame(head, bg=PANEL)
+        text.pack(side='left', fill='x', expand=True)
+        tk.Label(text, text=APP_TITLE, bg=PANEL, fg=INK, font=(FONT, 13, 'bold'), anchor='w').pack(fill='x')
+        tk.Label(text, text=TAGLINE, bg=PANEL, fg='#654a91', font=(FONT, BODY, 'bold'), anchor='w').pack(fill='x', pady=(unit(2), 0))
+        tk.Label(text, text=f'版本 {VERSION}', bg=PANEL, fg=MUTED, font=(FONT, BODY), anchor='w').pack(fill='x', pady=(unit(2), 0))
+        details = (
+            '給 Windows 開發者和本機 AI 使用者的磁碟清理工具。綠色可以刪、橘色看情況、紅色不要直接刪。',
+            '刪除前都會列出清單確認；大檔案和 AI 模型會移到資源回收筒，快取直接刪除。',
+            f'掃描結果與設定位置：{DATA_DIR}',
+        )
+        for line in details:
+            tk.Label(card, text=line, bg=PANEL, fg=INK, font=(FONT, BODY), anchor='w', justify='left',
+                     wraplength=unit(820)).pack(fill='x', pady=(unit(10) if line is details[0] else unit(4), 0))
+        links = tk.Frame(card, bg=PANEL)
+        links.pack(fill='x', pady=(unit(16), 0))
+        button(links, 'TaroKit 官網', lambda: app.shell(TAROKIT_URL), True).pack(side='left')
+        self.kofi_badge = logo(app.root, 'kofi-button.png', 145)
+        ttk.Button(links, image=self.kofi_badge, text='在 Ko-fi 支持 TaroKit', compound='image',
+                   cursor='hand2', command=lambda: app.shell(KOFI_URL)).pack(side='left', padx=unit(8))
+        button(links, '開啟資料資料夾', lambda: app.shell(str(DATA_DIR))).pack(side='left')
+
+
 class App:
     def __init__(self, root, index_directory):
         self.root = root
@@ -169,6 +206,10 @@ class App:
         self.large_threshold = tk.StringVar(value='0.5')
         self.pages = {}
         self.page_count = (None, None)
+        self.view_token = 0
+        self.view_connection = None
+        self.loading_count = False
+        self.download_cache = (None, [])
         self.drive_list = windows.drives()
         self.cancel = threading.Event()
         self.events = queue.Queue()
@@ -204,9 +245,8 @@ class App:
         self.chart_data = []
         self.chart_paths = {}
         self.root.title(f'{APP_TITLE} {VERSION}')
-        self.brand_mark = logo(self.root, 'taro-s.png', 32)
-        brand = tk.PhotoImage(master=self.root, file=BRAND_ASSETS / 'taro-s.png')
-        self.root.iconphoto(True, self.brand_mark, brand.subsample(16), brand.subsample(4))
+        self.brand_mark = logo(self.root, 'disk-inspector.png', 40)
+        self.root.iconbitmap(default=str(BRAND_ASSETS / 'disk-inspector.ico'))
         width, height = fit_window(root, 1360, 880)
         self.compact = width < px(root, 1140)
         self.short_window = height < px(root, 560)
@@ -224,18 +264,18 @@ class App:
     def style(self):
         style = ttk.Style()
         style.theme_use('clam')
-        style.configure('.', font=(FONT, 10), background=BG, foreground=INK)
+        style.configure('.', font=(FONT, BODY), background=BG, foreground=INK)
         padding = (px(self.root, 10), px(self.root, 3 if self.short_window else 6))
         style.configure('TButton', background=PANEL, foreground=INK, padding=padding, bordercolor=LINE)
         style.map('TButton', background=[('active', PALE)], foreground=[('disabled', '#8190a6')])
         style.configure('Primary.TButton', background=ACCENT, foreground='white', bordercolor=ACCENT)
-        style.map('Primary.TButton', background=[('disabled', '#d4ddec'), ('active', '#163e8f')],
+        style.map('Primary.TButton', background=[('disabled', '#d4ddec'), ('active', '#51366e')],
                   foreground=[('disabled', MUTED), ('!disabled', 'white')])
         style.configure('Treeview', background=PANEL, fieldbackground=PANEL, bordercolor=LINE,
-                        rowheight=px(self.root, 30), font=(FONT, 10), foreground=INK)
-        style.configure('Treeview.Heading', background='#eaf0f8', foreground=INK, font=(FONT, 10, 'bold'), padding=6)
+                        rowheight=px(self.root, 26), font=(FONT, BODY), foreground=INK)
+        style.configure('Treeview.Heading', background='#eee9f2', foreground=INK, font=(FONT, BODY, 'bold'), padding=5)
         style.map('Treeview', background=[('selected', ACCENT)], foreground=[('selected', 'white')])
-        style.configure('Horizontal.TProgressbar', troughcolor='#dfe7f5', background=ACCENT, bordercolor=BG)
+        style.configure('Horizontal.TProgressbar', troughcolor='#e8e0ee', background=ACCENT, bordercolor=BG)
 
     def build(self):
         unit = lambda size: px(self.root, size)
@@ -281,12 +321,12 @@ class App:
         for widget in (nav_canvas, nav_items):
             widget.bind('<MouseWheel>', scroll_navigation)
         for section, keys in NAVIGATION:
-            header = tk.Label(nav_items, text=section, bg=NAV, fg='#8ea3c2', font=(FONT, 9), anchor='w')
+            header = tk.Label(nav_items, text=section, bg=NAV, fg='#c0adcc', font=(FONT, 9), anchor='w')
             header.pack(fill='x', padx=unit(16), pady=(unit(10), unit(2)))
             header.bind('<MouseWheel>', scroll_navigation)
             for key in keys:
                 title = PAGES.get(key) or MODES[key][0]
-                item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#d9e4f4',
+                item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#f0eaf5',
                                  bd=0, relief='flat', activebackground=NAV_HOVER, activeforeground='white',
                                  font=(FONT, 10, 'bold'), command=lambda mode=key: self.show(mode))
                 item.pack(fill='x', padx=unit(10), ipady=unit(4), pady=1)
@@ -325,12 +365,12 @@ class App:
                             padx=unit(12), pady=unit(3 if self.short_window else 7))
             card.grid(row=0, column=index, sticky='nsew', padx=(0, 7 if index < 3 else 0))
             cards.columnconfigure(index, weight=1, uniform='card')
-            tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=(FONT, 9), anchor='w').pack(fill='x')
-            tk.Label(card, textvariable=self.metrics[index], bg=PANEL, fg=INK, font=('Segoe UI', 18, 'bold'), anchor='w').pack(fill='x')
+            tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=(FONT, 8), anchor='w').pack(fill='x')
+            tk.Label(card, textvariable=self.metrics[index], bg=PANEL, fg=ACCENT, font=('Segoe UI', 15, 'bold'), anchor='w').pack(fill='x')
 
         heading = ttk.Frame(main)
         heading.pack(fill='x')
-        self.title = tk.Label(heading, bg=BG, fg=INK, font=(FONT, 17, 'bold'), anchor='w')
+        self.title = tk.Label(heading, bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w')
         self.title.pack(side='left')
         self.breadcrumb = ttk.Label(heading, foreground=MUTED)
         self.breadcrumb.pack(side='left', padx=12)
@@ -369,7 +409,7 @@ class App:
         horizontal.grid(row=1, column=0, sticky='ew')
         table_frame.rowconfigure(0, weight=1)
         table_frame.columnconfigure(0, weight=1)
-        self.table.tag_configure('stripe', background='#f5f8fc')
+        self.table.tag_configure('stripe', background='#f8f6fa')
         for advice, (color, background) in VERDICT_COLORS.items():
             self.table.tag_configure(advice, foreground=color, background=background)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.describe_selection())
@@ -388,6 +428,7 @@ class App:
         self.keep_button = button(actions, '查看保留副本', self.open_keep)
         self.keep_button.pack(side='left')
         self.references_button = button(actions, '查看引用清單', self.show_references)
+        self.memory_button = button(actions, '虛擬記憶體設定…', lambda: self.shell('SystemPropertiesPerformance.exe'))
         self.next_button = button(actions, '下一頁', lambda: self.change_page(1))
         self.next_button.pack(side='right')
         ttk.Label(actions, textvariable=self.page_text, foreground=MUTED).pack(side='right', padx=7)
@@ -438,17 +479,7 @@ class App:
             messagebox.showerror('無法開啟', str(error), parent=self.root)
 
     def about(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title('關於 TaroKit 磁碟巡覽')
-        dialog.transient(self.root)
-        panel = ttk.Frame(dialog, padding=px(self.root, 20))
-        panel.pack(fill='both', expand=True)
-        ttk.Label(panel, image=self.brand_mark).pack(pady=(0, 8))
-        ttk.Label(panel, text=APP_TITLE, font=(FONT, 16, 'bold')).pack()
-        ttk.Label(panel, text=f'版本 {VERSION}').pack(pady=(3, 12))
-        button(panel, 'TaroKit 官網', lambda: self.shell(TAROKIT_URL)).pack(fill='x')
-        button(panel, '在 Ko-fi 支持 TaroKit', lambda: self.shell(KOFI_URL)).pack(fill='x', pady=(5, 0))
-        dialog.bind('<Escape>', lambda _: dialog.destroy())
+        self.show('about')
 
     @property
     def result_db(self):
@@ -556,6 +587,23 @@ class App:
                 break
             if self.closing:
                 continue
+            if event == 'view':
+                token, columns, rows, chart, preserve = value
+                if token == self.view_token:
+                    label = self.count_label(self.page_count[1]) if not self.loading_count else (
+                        f'第 {self.page + 1} 頁 · 計算筆數中…' if rows or self.page else '')
+                    self.render_view(columns, rows, chart, preserve, label)
+                continue
+            if event == 'count':
+                token, key, total = value
+                self.page_count = (key, total)
+                if token == self.view_token:
+                    self.loading_count = False
+                    self.page_text.set(self.count_label(total))
+                continue
+            if event == 'cards':
+                self.metrics[2].set(pretty(value))
+                continue
             if event == 'scan_stage':
                 root, message, selected = value
                 if selected:
@@ -583,6 +631,8 @@ class App:
                     self.status.set(f'比對中 · 檢查 {first:,} 筆 · 確認 {second:,} 組 · {path}')
                 elif self.job == 'cleanup':
                     self.status.set(f'正在處理 {first:,} / {second:,} · {path}')
+                elif self.job == 'plan':
+                    self.status.set(f'正在確認候選檔案 {first:,} / {second:,} · 已湊到 {pretty(third)} · {path}')
             else:
                 self.finished(event, value)
         if self.closing and (self.worker is None or not self.worker.is_alive()):
@@ -734,8 +784,20 @@ class App:
             return
         self.metrics[0].set(f'{self.count:,}')
         self.metrics[1].set(pretty(self.total))
-        cache = self.db.execute("SELECT coalesce(sum(size), 0) FROM files WHERE advice=?", (verdict.GREEN,)).fetchone()[0]
-        self.metrics[2].set(pretty(cache))
+        self.metrics[2].set('計算中…')
+        uri = self.database.resolve().as_uri() + '?mode=ro'
+
+        def work():
+            connection = engine.connect(uri)
+            try:
+                self.events.put(('cards', connection.execute(
+                    'SELECT coalesce(sum(size), 0) FROM files WHERE advice=?', (verdict.GREEN,)).fetchone()[0]))
+            except sqlite3.Error:
+                pass
+            finally:
+                connection.close()
+
+        threading.Thread(target=work, daemon=True).start()
         self.metrics[3].set(pretty(self.dupe_summary[2]) if self.dupe_summary else '—')
 
     def close(self):
@@ -773,7 +835,8 @@ class App:
 
     def page_for(self, mode):
         if mode not in self.pages:
-            factory = {'quick': devpages.QuickClean, 'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels}[mode]
+            factory = {'quick': devpages.QuickClean, 'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels,
+                       'about': AboutPage}[mode]
             self.pages[mode] = factory(self.outer, self)
         return self.pages[mode]
 
@@ -825,7 +888,7 @@ class App:
         if mode == 'plan':
             ttk.Combobox(self.criteria, textvariable=self.plan_volume, width=5, state='readonly',
                          values=[path for path, _ in self.drive_list]).pack(side='left')
-            ttk.Label(self.criteria, text='目標 GB').pack(side='left', padx=5)
+            ttk.Label(self.criteria, text='要清出（GB）').pack(side='left', padx=5)
             ttk.Entry(self.criteria, textvariable=self.target, width=6).pack(side='left')
             button(self.criteria, '產生計畫', self.make_plan, True).pack(side='left', padx=6)
         if mode in ('large', 'all', 'downloads', 'old', 'dupes'):
@@ -835,7 +898,7 @@ class App:
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
             for advice, (color, background) in VERDICT_COLORS.items():
-                tk.Label(self.criteria, text=f' ● {advice} ', fg=color, bg=background, font=(FONT, 9, 'bold')).pack(side='left', padx=(6, 0))
+                tk.Label(self.criteria, text=f' ● {advice} ', fg=color, bg=background, font=(FONT, 8, 'bold')).pack(side='left', padx=(6, 0))
         if mode == 'models':
             button(self.criteria, '範圍與比對…', self.model_scope, True).pack(side='left', padx=(0, 6))
             select = ttk.Combobox(self.criteria, textvariable=self.model_filter, state='readonly', width=15,
@@ -990,16 +1053,27 @@ class App:
         connection = self.result_db
         if connection is None:
             return []
-        roots = []
-        home = windows.downloads_folder()
-        row = (connection.execute('SELECT path FROM folders WHERE path=?', (home,)).fetchone()
-               or connection.execute('SELECT path FROM folders WHERE path=? COLLATE NOCASE', (home,)).fetchone())
-        if row:
-            roots.append(row[0])
+        if self.job != 'scan' and self.download_cache[0] == self.scan_date:
+            return self.download_cache[1]
+        roots = self.find_download_roots(connection)
+        if self.job != 'scan':
+            self.download_cache = (self.scan_date, roots)
+        return roots
+
+    def find_download_roots(self, connection):
+        """Windows Downloads, browsers' own download folders, and Download folders at the top of each drive."""
+        roots, self.download_sources = [], []
+        for folder, source in windows.download_folders():
+            row = (connection.execute('SELECT path FROM folders WHERE path=?', (folder,)).fetchone()
+                   or connection.execute('SELECT path FROM folders WHERE path=? COLLATE NOCASE', (folder,)).fetchone())
+            if row and row[0] not in roots:
+                roots.append(row[0])
+                self.download_sources.append(f'{row[0]}（{source}）')
         for row in connection.execute('''SELECT path FROM folders WHERE parent IS NULL OR parent IN
                                          (SELECT path FROM folders WHERE parent IS NULL)'''):
             if Path(row[0]).name.lower() in ('download', 'downloads', '下載') and row[0] not in roots:
                 roots.append(row[0])
+                self.download_sources.append(f'{row[0]}（磁碟根目錄）')
         return roots
 
     @staticmethod
@@ -1064,9 +1138,13 @@ class App:
             if self.plan_info and self.job != 'scan':
                 volume, target, total, _, _ = self.plan_info
                 gap = f' · 尚差 {pretty(target - total)}' if total < target else ' · 已達目標'
-                subtitle = f'{volume} 目標 {pretty(target)} · 候選預估 {pretty(total)}{gap} · 須清空資源回收筒才會釋出容量'
+                subtitle = f'{volume} 目標清出 {pretty(target)} · 候選合計 {pretty(total)}{gap} · 移到資源回收筒後，要清空回收筒才會真的釋出空間'
             elif not self.dupe_summary:
                 subtitle = '先從已知快取找候選。完成「重複檔案」比對後，也可納入已確認的副本。'
+        elif self.mode == 'downloads' and self.result_db is not None:
+            self.download_roots()
+            sources = '、'.join(getattr(self, 'download_sources', [])) or '這次掃描沒有包含下載資料夾'
+            subtitle = f'包含：{sources}。瀏覽器若另外設定下載位置，也會一起列入。'
         elif self.mode == 'models' and self.model_summary:
             models, workflows, missing, skipped, _ = self.model_summary
             subtitle = f'模型 {models:,} · 工作流或 PNG {workflows:,} · 找不到的引用 {missing:,} · 略過 {skipped:,}'
@@ -1077,8 +1155,11 @@ class App:
         columns, statement, values = self.query()
         chart_data = []
         rows = []
+        live = self.job == 'scan' and self.mode != 'models'
+        if connection is not None and not live and self.mode != 'models':
+            self.load_view(columns, statement, values, preserve_scroll)
+            return
         if connection is not None:
-            live = self.job == 'scan' and self.mode != 'models'
             if live:
                 deadline = time.monotonic() + (0.06 if preserve_scroll else 0.2)
                 connection.set_progress_handler(lambda: time.monotonic() >= deadline, 4000)
@@ -1094,6 +1175,55 @@ class App:
             finally:
                 if live:
                     connection.set_progress_handler(None, 0)
+        self.render_view(columns, rows, chart_data, preserve_scroll,
+                         self.page_label(connection, statement, values, live=live) if rows or self.page else '')
+
+    def load_view(self, columns, statement, values, preserve_scroll):
+        """Run the page query on a worker thread so the window never freezes on multi-million-row tables."""
+        self.view_token += 1
+        token = self.view_token
+        if self.view_connection is not None:
+            try:
+                self.view_connection.interrupt()  # a newer click wins over a query still running
+            except sqlite3.Error:
+                pass  # it finished and closed in the meantime
+        if not preserve_scroll:
+            self.table.delete(*self.table.get_children())
+            self.rows.clear()
+            self.table['columns'] = [key for key, _, _ in columns]
+            for key, label, width in columns:
+                self.table.heading(key, text=label, anchor='w')
+                self.table.column(key, width=px(self.root, width), anchor='w')
+            self.table.insert('', 'end', values=['載入中…', *([''] * (len(columns) - 1))])
+            self.page_text.set('載入中…')
+            self.detail.set('')
+        uri = self.database.resolve().as_uri() + '?mode=ro'
+        mode, folder, page = self.mode, self.folder, self.page
+        count_key = (statement, tuple(values), self.scan_date, self.count)
+        cached = self.page_count[1] if self.page_count[0] == count_key else None
+
+        def work():
+            connection = engine.connect(uri)
+            self.view_connection = connection
+            try:
+                rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, page * PAGE)).fetchall()
+                chart = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 12',
+                                           (folder,)).fetchall() if mode == 'overview' else []
+                self.events.put(('view', (token, columns, rows, chart, preserve_scroll)))
+                if cached is None and (rows or page):
+                    total = connection.execute(f'SELECT count(*) FROM ({statement})', values).fetchone()[0]
+                    self.events.put(('count', (token, count_key, total)))
+            except sqlite3.Error:
+                pass  # interrupted by a newer view, or the index was replaced by a new scan
+            finally:
+                if self.view_connection is connection:
+                    self.view_connection = None
+                connection.close()
+
+        self.loading_count = cached is None
+        threading.Thread(target=work, daemon=True).start()
+
+    def render_view(self, columns, rows, chart_data, preserve_scroll, page_label):
         if (preserve_scroll and rows[:PAGE] == list(self.rows.values()) and chart_data == self.chart_data
                 and (len(rows) > PAGE) == self.next_button.instate(['!disabled'])):
             return
@@ -1120,7 +1250,7 @@ class App:
             self.table.xview_moveto(horizontal)
         self.next_button.state(['!disabled'] if len(rows) > PAGE else ['disabled'])
         self.prev_button.state(['!disabled'] if self.page else ['disabled'])
-        self.page_text.set(self.page_label(connection, statement, values, live=self.job == 'scan') if rows or self.page else '')
+        self.page_text.set(page_label)
         self.chart_data = chart_data
         self.draw_chart()
         if not rows:
@@ -1148,7 +1278,9 @@ class App:
             finally:
                 connection.set_progress_handler(None, 0)
             self.page_count = (key, total)
-        total = self.page_count[1]
+        return self.count_label(self.page_count[1])
+
+    def count_label(self, total):
         if total is None:
             return f'第 {self.page + 1} 頁'
         pages = max(1, math.ceil(total / PAGE))
@@ -1165,7 +1297,7 @@ class App:
         height = self.chart.winfo_height() - unit(38)
         if width < unit(60) or height < unit(18):
             return
-        colors = ('#2056bc', '#2f759b', '#3567a5', '#385788', '#4567a0', '#355a77')
+        colors = ('#694b88', '#437b76', '#876b9e', '#546780', '#906d58', '#5c7567')
 
         def tiles(rows, x, y, w, h, index):
             if len(rows) == 1:
@@ -1209,6 +1341,7 @@ class App:
 
     def describe_selection(self):
         rows = self.selection()
+        self.memory_button.pack_forget()
         files = rows and 'advice' in rows[0].keys()
         reveal = rows and 'path' in rows[0].keys() and self.mode != 'issues'
         eligible = files and all(row['advice'] in engine.RECYCLABLE for row in rows)
@@ -1221,6 +1354,17 @@ class App:
             outline = f"{row['advice']} · {row['what']}：{row['reason']}\n{row['path']}"
             if 'keep' in row.keys() and row['keep']:
                 outline += f"\n建議保留：{row['keep']}"
+            system_file = row['name'].lower() if len(Path(row['path']).parts) == 2 else ''
+            if system_file in ('pagefile.sys', 'hiberfil.sys'):
+                try:
+                    report = memory.read()
+                    outline = f"{row['advice']} · {row['what']}\n" + (
+                        memory.describe(report, row['size']) if system_file == 'pagefile.sys'
+                        else memory.describe_hibernate(report, row['size']))
+                except OSError as error:
+                    outline += f'\n無法讀取記憶體資訊：{error}'
+                if system_file == 'pagefile.sys' and not self.memory_button.winfo_manager():
+                    self.memory_button.pack(side='left', padx=(6, 0))
             self.detail.set(outline)
         elif len(rows) == 1 and self.mode == 'issues':
             self.detail.set(f"{rows[0]['reason']}\n{rows[0]['path']}")
@@ -1366,7 +1510,7 @@ class App:
         def task():
             connection = engine.connect(self.database)
             try:
-                return engine.cleanup_plan(connection, volume, target, self.cancel, windows.on_disk)
+                return engine.cleanup_plan(connection, volume, target, self.cancel, windows.on_disk, self.report)
             finally:
                 connection.close()
 
@@ -1389,7 +1533,7 @@ class App:
             ttk.Label(panel, text=subtitle, wraplength=width - px(dialog, 48)).pack(anchor='w')
             row = ttk.Frame(panel)
             row.pack(fill='both', expand=True, pady=(5, 4))
-            items = tk.Listbox(row, height=4, font=(FONT, 10), exportselection=False, bg=PANEL, fg=INK)
+            items = tk.Listbox(row, height=4, font=(FONT, BODY), exportselection=False, bg=PANEL, fg=INK)
             items.pack(side='left', fill='both', expand=True)
             controls = ttk.Frame(row)
             controls.pack(side='left', padx=(6, 0))
@@ -1481,7 +1625,7 @@ class App:
         dialog.transient(parent)
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill='both', expand=True)
-        text = tk.Text(panel, bg=PANEL, fg=INK, wrap='word', font=(FONT, 10))
+        text = tk.Text(panel, bg=PANEL, fg=INK, wrap='word', font=(FONT, BODY))
         vertical = ttk.Scrollbar(panel, orient='vertical', command=text.yview)
         text.configure(yscrollcommand=vertical.set)
         vertical.pack(side='right', fill='y')
@@ -1517,7 +1661,7 @@ class App:
         ttk.Label(panel, text='請確認檔案用途並關閉相關程式。若 Windows 詢問是否永久刪除，請按取消。', wraplength=width - px(dialog, 48)).pack(anchor='w', pady=(5, 10))
         listing = ttk.Frame(panel)
         listing.pack(fill='both', expand=True)
-        text = tk.Text(listing, wrap='word', font=(FONT, 10), bg=PANEL, fg=INK, padx=8, pady=8)
+        text = tk.Text(listing, wrap='word', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
         scrollbar = ttk.Scrollbar(listing, orient='vertical', command=text.yview)
         text.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='right', fill='y')

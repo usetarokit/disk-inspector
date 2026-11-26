@@ -9,12 +9,40 @@ import shutil
 import stat
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from cleaners import extended, plain_path, unsafe
 
 DAY = 86400
 SKIP = {'.git', '.hg', '.svn', '$recycle.bin', 'system volume information', 'windows', 'program files',
-        'program files (x86)', 'programdata', 'appdata', 'recovery', '.cache', 'site-packages'}
+        'program files (x86)', 'programdata', 'appdata', 'recovery', '.cache', 'site-packages',
+        'steamapps', 'steamlibrary', 'epic games', 'xboxgames', 'windowsapps', 'riot games', '$windows.~bt',
+        '.nuget', '.gradle', '.m2', '.cargo', '.rustup', '.vscode', '.cursor', 'go', 'scoop'}
+CODE_FOLDERS = ('dev', 'code', 'src', 'source', 'repos', 'projects', 'project', 'git', 'github', 'gitlab',
+                'work', 'workspace', 'workspaces', 'sandbox', 'apps', 'web')
+
+
+def outermost(paths):
+    """Drop folders already covered by another folder in the list."""
+    normalized = sorted({os.path.normcase(os.path.abspath(path)): os.path.abspath(path) for path in paths}.items(),
+                        key=lambda pair: len(pair[0]))
+    kept = []
+    for key, path in normalized:
+        if not any(key == other or key.startswith(other.rstrip(os.sep) + os.sep) for other, _ in kept):
+            kept.append((key, path))
+    return [path for _, path in kept]
+
+
+def auto_roots(drives):
+    """The whole user folder plus common code folders at the top of every fixed drive."""
+    roots = [str(Path.home())]
+    for drive in drives:
+        try:
+            names = {entry.name.lower(): entry.path for entry in os.scandir(drive) if entry.is_dir(follow_symlinks=False)}
+        except OSError:
+            continue
+        roots += [path for name, path in names.items() if name in CODE_FOLDERS]
+    return outermost(roots)
 ALWAYS = {
     '__pycache__': ('Python', 'Python 位元組碼'),
     '.pytest_cache': ('Python', 'pytest 快取'),

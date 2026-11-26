@@ -18,7 +18,8 @@ import cleaners
 import projects
 
 FONT = 'Microsoft JhengHei UI'
-BG, PANEL, LINE, INK, MUTED = '#f4f6fa', '#ffffff', '#dfe5ef', '#16243a', '#53627a'
+BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
+BG, PANEL, LINE, INK, MUTED = '#f7f5f9', '#ffffff', '#ded8e5', '#30263b', '#685e72'
 ON, OFF = '☑', '☐'
 LEVELS = {
     'safe': ('#166534', '#ecf9f0', '● 安全'),
@@ -77,7 +78,7 @@ def stamp(value):
 
 
 def chip(parent, color, background, text):
-    tk.Label(parent, text=f' {text} ', fg=color, bg=background, font=(FONT, 9, 'bold'),
+    tk.Label(parent, text=f' {text} ', fg=color, bg=background, font=(FONT, 8, 'bold'),
              highlightbackground=LINE, highlightthickness=1).pack(side='left', padx=(0, 6))
 
 
@@ -89,11 +90,11 @@ def confirm(root, px, title, heading, lines, warning, action_text):
     dialog.geometry(f'{px(760)}x{px(470)}')
     panel = ttk.Frame(dialog, padding=px(16))
     panel.pack(fill='both', expand=True)
-    ttk.Label(panel, text=heading, font=(FONT, 13, 'bold')).pack(anchor='w')
+    ttk.Label(panel, text=heading, font=(FONT, 12, 'bold')).pack(anchor='w')
     ttk.Label(panel, text=warning, wraplength=px(720), foreground='#8a2b0c').pack(anchor='w', pady=(4, 10))
     box = ttk.Frame(panel)
     box.pack(fill='both', expand=True)
-    text = tk.Text(box, wrap='none', font=(FONT, 10), bg=PANEL, fg=INK, padx=8, pady=8)
+    text = tk.Text(box, wrap='none', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
     bar = ttk.Scrollbar(box, orient='vertical', command=text.yview)
     text.configure(yscrollcommand=bar.set)
     bar.pack(side='right', fill='y')
@@ -131,7 +132,7 @@ class Page:
         self.worker = None
         head = tk.Frame(self.frame, bg=BG)
         head.pack(fill='x')
-        tk.Label(head, text=title, bg=BG, fg=INK, font=(FONT, 17, 'bold'), anchor='w').pack(side='left')
+        tk.Label(head, text=title, bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w').pack(side='left')
         self.actions = tk.Frame(head, bg=BG)
         self.actions.pack(side='right')
         self.subtitle = ttk.Label(self.frame, text=subtitle, foreground=MUTED, wraplength=self.px(860))
@@ -223,7 +224,7 @@ class QuickClean(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 12, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.clean_button = ttk.Button(row, text='清理已勾選…', style='Primary.TButton', command=self.clean)
         self.clean_button.pack(side='right')
@@ -249,7 +250,7 @@ class QuickClean(Page):
         for level, (color, background, _) in LEVELS.items():
             self.tree.tag_configure(level, foreground=color, background=background)
         self.tree.tag_configure('blocked', foreground='#9aa3b2', background=PANEL)
-        self.tree.tag_configure('group', font=(FONT, 10, 'bold'), background='#e8eef7', foreground=INK)
+        self.tree.tag_configure('group', font=(FONT, BODY, 'bold'), background='#eee9f2', foreground=INK)
         self.tree.bind('<Button-1>', self.click)
         self.tree.bind('<space>', lambda _: self.toggle(self.tree.focus()))
         self.tree.bind('<<TreeviewSelect>>', lambda _: self.describe())
@@ -277,6 +278,9 @@ class QuickClean(Page):
                     self.render(target.key)
             self.update_summary()
             self.status.set(f'顯示 {stamp(when)} 的計算結果。按「重新計算」取得最新大小。')
+            missing = {target.key for target in cleaners.CATALOG if target.key not in self.measures}
+            if missing:  # Items added in a newer version than the cached results.
+                self.measure(missing)
         else:
             self.measure()
 
@@ -518,8 +522,8 @@ class QuickClean(Page):
         dialog.transient(self.root)
         panel = ttk.Frame(dialog, padding=self.px(16))
         panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text=f'已釋放 {pretty(freed)}', font=(FONT, 15, 'bold')).pack(anchor='w')
-        text = tk.Text(panel, width=90, height=16, font=(FONT, 10), bg=PANEL, fg=INK, wrap='none')
+        ttk.Label(panel, text=f'已釋放 {pretty(freed)}', font=(FONT, 13, 'bold')).pack(anchor='w')
+        text = tk.Text(panel, width=90, height=16, font=(FONT, BODY), bg=PANEL, fg=INK, wrap='none')
         text.pack(fill='both', expand=True, pady=8)
         text.insert('1.0', '\n'.join(lines))
         text.configure(state='disabled')
@@ -536,10 +540,10 @@ class ProjectArtifacts(Page):
                          '像 npkill／kondo 一樣，在程式碼資料夾裡找 node_modules、.venv、target、bin/obj、build 等可重建的資料夾。'
                          '只有旁邊有 package.json、Cargo.toml、*.csproj 等專案檔時才列出，避免誤判。')
         settings = load_settings()
-        default = next((str(path) for path in (Path.home() / 'source' / 'repos', Path.home() / 'code',
-                                               Path.home() / 'Projects', Path.home() / 'dev') if path.is_dir()),
-                       str(Path.home()))
-        self.root_path = tk.StringVar(value=settings.get('project_root', default))
+        saved = [path for path in settings.get('project_roots', []) if os.path.isdir(path)]
+        self.roots = saved or projects.auto_roots([path for path, fixed in app.drive_list if fixed])
+        self.root_path = tk.StringVar()
+        self.show_roots()
         self.days = tk.StringVar(value=str(settings.get('stale_days', 30)))
         self.found = {}
         self.checked = set()
@@ -549,12 +553,18 @@ class ProjectArtifacts(Page):
         self.stop_button.state(['disabled'])
         self.find_button = ttk.Button(self.actions, text='開始尋找', style='Primary.TButton', command=self.start)
         self.find_button.pack(side='right', padx=6)
-        ttk.Button(self.actions, text='選擇資料夾…', command=self.choose).pack(side='right')
+        ttk.Button(self.actions, text='自動範圍', command=self.auto_scope).pack(side='right')
+        ttk.Button(self.actions, text='只找一個資料夾…', command=lambda: self.choose(replace=True)).pack(side='right', padx=6)
+        ttk.Button(self.actions, text='加入資料夾…', command=self.choose).pack(side='right')
 
+        scope = tk.Frame(self.frame, bg=BG)
+        scope.pack(fill='x', pady=(0, 4))
+        ttk.Label(scope, text='範圍').pack(side='left', anchor='n')
+        self.scope_label = ttk.Label(scope, textvariable=self.root_path, foreground=INK, font=(FONT, BODY, 'bold'),
+                                     wraplength=self.px(900), justify='left')
+        self.scope_label.pack(side='left', padx=(6, 0), fill='x', expand=True)
         options = tk.Frame(self.frame, bg=BG)
         options.pack(fill='x', pady=(0, 6))
-        ttk.Label(options, text='範圍').pack(side='left')
-        ttk.Label(options, textvariable=self.root_path, foreground=INK, font=(FONT, 10, 'bold')).pack(side='left', padx=(6, 18))
         ttk.Label(options, text='超過').pack(side='left')
         entry = ttk.Entry(options, textvariable=self.days, width=5)
         entry.pack(side='left', padx=4)
@@ -569,7 +579,7 @@ class ProjectArtifacts(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 12, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.delete_button = ttk.Button(row, text='永久刪除已勾選…', style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')
@@ -611,7 +621,17 @@ class ProjectArtifacts(Page):
                 self.render(iid)
             self.resort()
             self.update_summary()
-            self.status.set(f'顯示 {stamp(when)} 在 {data.get("root", "")} 找到的結果。按「開始尋找」重新整理。')
+            self.status.set(f'顯示 {stamp(when)} 找到的結果。按「開始尋找」重新整理。')
+
+    def show_roots(self):
+        self.root_path.set('；'.join(self.roots) if self.roots else '（尚未選擇，按「加入資料夾」或「自動範圍」）')
+
+    def auto_scope(self):
+        if self.busy:
+            return
+        self.roots = projects.auto_roots([path for path, fixed in self.app.drive_list if fixed])
+        save_settings(project_roots=self.roots)
+        self.show_roots()
 
     def remember(self):
         save_cache('projects', {'root': self.root_path.get(), 'checked': sorted(self.checked),
@@ -623,18 +643,24 @@ class ProjectArtifacts(Page):
         except ValueError:
             return 30
 
-    def choose(self):
-        selected = filedialog.askdirectory(parent=self.root, initialdir=self.root_path.get())
-        if selected:
-            self.root_path.set(os.path.normpath(selected))
-            save_settings(project_root=self.root_path.get())
+    def choose(self, replace=False):
+        if self.busy:
+            return
+        selected = filedialog.askdirectory(parent=self.root, initialdir=self.roots[0] if self.roots else str(Path.home()))
+        if not selected:
+            return
+        selected = os.path.normpath(selected)
+        self.roots = [selected] if replace else [*self.roots, selected]
+        self.roots = projects.outermost(self.roots)
+        save_settings(project_roots=self.roots)
+        self.show_roots()
 
     def start(self):
-        root = self.root_path.get()
-        if not os.path.isdir(root):
-            messagebox.showinfo('找不到資料夾', '請先選擇存在的程式碼資料夾。', parent=self.root)
+        roots = [path for path in self.roots if os.path.isdir(path)]
+        if not roots:
+            messagebox.showinfo('沒有範圍', '請先加入程式碼資料夾，或按「自動範圍」。', parent=self.root)
             return
-        save_settings(project_root=root, stale_days=self.stale_days())
+        save_settings(project_roots=self.roots, stale_days=self.stale_days())
         self.found.clear()
         self.checked.clear()
         self.tree.delete(*self.tree.get_children())
@@ -649,7 +675,10 @@ class ProjectArtifacts(Page):
                 self.events.put(('status', f'尋找中 · {path}'))
 
         def task():
-            projects.find(root, self.cancel, lambda item: self.events.put(('found', item)), progress, excluded)
+            for root in roots:
+                if self.cancel.is_set():
+                    break
+                projects.find(root, self.cancel, lambda item: self.events.put(('found', item)), progress, excluded)
             label = '已停止' if self.cancel.is_set() else '尋找完成'
             self.events.put(('done', f'{label} · {time.monotonic() - started:.1f} 秒'))
 

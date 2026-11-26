@@ -1,6 +1,6 @@
 # TaroKit AI開發人員磁碟巡覽
 
-> 記憶體硬體好貴啊！
+> 記憶體、硬碟好貴啊！
 
 Windows 10／11 上給開發者和本機 AI 使用者用的磁碟清理工具。只需要 Windows 版 Python 3.12，介面用內建的 Tk，資料存在 SQLite。雙擊 `Start Disk Inspector.cmd` 就能啟動，也可以在終端機執行 `py -3.12 app.py` 查看錯誤訊息。
 

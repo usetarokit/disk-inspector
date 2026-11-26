@@ -56,6 +56,52 @@ def downloads_folder():
     return os.path.join(os.path.expanduser('~'), 'Downloads')
 
 
+def download_folders():
+    """(folder, source) for Windows Downloads and any custom browser download folder."""
+    import json
+    import re
+    found = [(downloads_folder(), 'Windows 下載')]
+    local = os.environ.get('LOCALAPPDATA', '')
+    roaming = os.environ.get('APPDATA', '')
+    chromium = (('Google', 'Chrome'), ('Microsoft', 'Edge'), ('BraveSoftware', 'Brave-Browser'), ('Vivaldi',))
+    for parts in chromium:
+        user_data = os.path.join(local, *parts, 'User Data')
+        try:
+            profiles = [entry.path for entry in os.scandir(user_data) if entry.is_dir()]
+        except OSError:
+            continue
+        for profile in profiles:
+            try:
+                with open(os.path.join(profile, 'Preferences'), encoding='utf-8') as stream:
+                    preferences = json.load(stream)
+            except (OSError, ValueError):
+                continue
+            for section in ('download', 'savefile'):
+                folder = (preferences.get(section) or {}).get('default_directory')
+                if folder:
+                    found.append((folder, parts[-1].replace('-Browser', '')))
+    firefox = os.path.join(roaming, 'Mozilla', 'Firefox', 'Profiles')
+    try:
+        profiles = [entry.path for entry in os.scandir(firefox) if entry.is_dir()]
+    except OSError:
+        profiles = []
+    for profile in profiles:
+        try:
+            text = open(os.path.join(profile, 'prefs.js'), encoding='utf-8', errors='replace').read()
+        except OSError:
+            continue
+        match = re.search(r'user_pref\("browser\.download\.dir",\s*"((?:[^"\\]|\\.)*)"\)', text)
+        if match:
+            found.append((match[1].encode().decode('unicode_escape'), 'Firefox'))
+    result, seen = [], set()
+    for folder, source in found:
+        key = os.path.normcase(os.path.abspath(folder))
+        if key not in seen and os.path.isdir(folder):
+            seen.add(key)
+            result.append((os.path.abspath(folder), source))
+    return result
+
+
 def reveal(path, directory=False):
     if directory:
         os.startfile(path)

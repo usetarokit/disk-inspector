@@ -10,6 +10,8 @@ from ctypes import wintypes as wt
 from dataclasses import dataclass
 from struct import unpack_from
 
+import cleaners
+
 
 FSCTL_GET_NTFS_VOLUME_DATA = 0x00090064
 GENERIC_READ = 0x80000000
@@ -178,6 +180,7 @@ class Record:
     times: tuple | None
     reparse: bool
     split: bool
+    tag: int = 0
 
 
 def parse_record(raw, sector, number):
@@ -209,6 +212,9 @@ def parse_record(raw, sector, number):
                 require(record.size >= 0, 'MFT 檔案大小無效')
         elif kind == 0xC0:
             record.reparse = True
+            if not form:
+                value = resident(attr)
+                record.tag = unpack_from('<I', value)[0] if len(value) >= 4 else 0
     return record, base
 
 
@@ -219,6 +225,7 @@ class EntryMeta:
     st_mtime_ns: int
     st_ctime_ns: int
     st_file_attributes: int
+    st_reparse_tag: int = 0
 
     @property
     def st_mtime(self):
@@ -248,7 +255,7 @@ class Index:
         parent = self.directories.pop(path)
         for reference, name, meta in self.children.pop(parent, ()):
             child = os.path.join(path, name)
-            if stat.S_ISDIR(meta.st_mode) and not meta.st_file_attributes & UNAVAILABLE:
+            if stat.S_ISDIR(meta.st_mode) and not cleaners.unsafe(meta):
                 self.directories[child] = reference
             yield Entry(name, child, meta)
 
@@ -276,7 +283,8 @@ def build_index(root, reader, cancel, progress):
         created, modified, attrs = record.times
         attrs |= REPARSE if record.reparse else 0
         # Files with no default data stream (for example, ADS-only files) have size zero.
-        meta = EntryMeta(stat.S_IFDIR if record.directory else stat.S_IFREG, record.size or 0, modified, created, attrs)
+        meta = EntryMeta(stat.S_IFDIR if record.directory else stat.S_IFREG, record.size or 0, modified, created, attrs,
+                         record.tag)
         for parent, name in dict.fromkeys((parent, name) for parent, _, name in names):
             if parent & REF_MASK < 16 and parent & REF_MASK != ROOT_RECORD:
                 continue
@@ -327,6 +335,7 @@ def build_index(root, reader, cancel, progress):
             if record.times is None:
                 record.times = extra.times
             record.reparse |= extra.reparse
+            record.tag = record.tag or extra.tag
         add(record)
     # Stale extension records can be observed during volume changes; the directory walk is safer then.
     require(not extensions, 'MFT 延伸記錄與主記錄不一致')

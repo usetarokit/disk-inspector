@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 
+import cleaners
 import ntfs
 import verdict
 
@@ -67,7 +68,8 @@ def link_reason(path, meta):
 
 
 def unsafe_attributes(meta):
-    return getattr(meta, 'st_file_attributes', 0) & (REPARSE | OFFLINE_OR_RECALL)
+    # OneDrive folders carry a cloud reparse tag yet hold local files; see cleaners.unsafe.
+    return cleaners.unsafe(meta)
 
 
 def checked_stat(path, parents=False):
@@ -417,32 +419,48 @@ def compare_baseline(connection, path, cancel):
         connection.execute('DETACH DATABASE previous')
 
 
-def cleanup_plan(connection, volume, target, cancel, allocation):
+PLAN_MINIMUM = 1024 ** 2  # files under 1 MB barely move the total and made plans take minutes
+
+
+def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
+    """Pick deletable files, then verified duplicate copies, on one volume until target bytes are reached."""
     policy = Policy()
-    volume_prefix = normal(volume).rstrip(os.sep) + os.sep
-    candidates = connection.execute('''
-        WITH ranked AS (
-            SELECT f.id, f.path, d.digest,
-                first_value(f.path) OVER (
-                    PARTITION BY d.digest
-                    ORDER BY CASE WHEN substr(f.path, 1, ?) COLLATE NOCASE <> ? THEN 0
-                                  WHEN d.links <> 1 OR f.advice NOT IN ('可刪除', '看情況') THEN 1 ELSE 2 END,
-                             f.mtime, f.path
-                ) AS keep
-            FROM files f JOIN duplicates d ON f.id=d.id
-        )
-        SELECT f.*, r.keep, CASE WHEN f.advice='可刪除' THEN '可刪除' ELSE '重複副本' END AS action
-        FROM files f LEFT JOIN ranked r ON f.id=r.id
-        WHERE (f.advice='可刪除' OR (f.advice='看情況' AND r.keep <> f.path))
-          AND NOT (r.keep IS NOT NULL AND r.keep=f.path)
-          AND substr(f.path, 1, ?) COLLATE NOCASE = ?
-        ORDER BY CASE WHEN f.advice='可刪除' THEN 0 ELSE 1 END, f.size DESC, f.id
-    ''', (len(volume_prefix), volume_prefix, len(volume_prefix), volume_prefix))
+    prefix = normal(volume).rstrip(os.sep) + os.sep
+    # Stored paths keep the drive letter's real case; a range on the indexed path column avoids a full scan.
+    low, high = prefix.upper(), prefix.upper()[:-1] + chr(ord(os.sep) + 1)
+    connection.set_progress_handler(cancel.is_set, 20000)
+    try:
+        deletable = connection.execute('''
+            SELECT f.*, NULL AS keep, '可刪除' AS action FROM files f
+            WHERE f.advice=? AND f.path >= ? AND f.path < ? AND f.size >= ?
+            ORDER BY f.size DESC, f.id''', (verdict.GREEN, low, high, PLAN_MINIMUM)).fetchall()
+        # One kept copy per duplicate group: prefer a copy on another volume, then a protected one, then the oldest.
+        copies = connection.execute('''
+            WITH grouped AS MATERIALIZED (
+                SELECT f.*, d.digest, d.links,
+                       first_value(f.path) OVER (
+                           PARTITION BY d.digest
+                           ORDER BY CASE WHEN NOT (f.path >= ? AND f.path < ?) THEN 0
+                                         WHEN d.links <> 1 OR f.advice NOT IN (?, ?) THEN 1 ELSE 2 END,
+                                    f.mtime, f.path) AS keep
+                FROM duplicates d JOIN files f ON f.id=d.id)
+            SELECT *, '重複副本' AS action FROM grouped
+            WHERE advice=? AND path <> keep AND path >= ? AND path < ?
+            ORDER BY size DESC, id''', (low, high, verdict.GREEN, verdict.AMBER, verdict.AMBER, low, high)).fetchall()
+    except sqlite3.OperationalError as error:
+        if cancel.is_set():
+            raise Cancelled from error
+        raise
+    finally:
+        connection.set_progress_handler(None, 0)
     rows = []
     total = skipped = 0
-    for row in candidates:
+    candidates = deletable + copies
+    for index, row in enumerate(candidates):
         if cancel.is_set():
             raise Cancelled
+        if progress and index % 200 == 0:
+            progress(index, len(candidates), total, row['path'])
         try:
             meta = checked_file(row)
             if meta.st_nlink != 1 or policy.classify(row['path'], meta)[1] != row['advice']:

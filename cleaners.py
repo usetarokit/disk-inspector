@@ -19,6 +19,7 @@ SAFE, COST, INFO = 'safe', 'cost', 'info'
 SAFETY_LABELS = {SAFE: '安全', COST: '有重建成本', INFO: '僅供查看'}
 REPARSE = 0x400
 OFFLINE = 0x1000 | 0x40000 | 0x400000
+CLOUD_TAG, CLOUD_TAG_MASK = 0x9000001A, 0xFFFF0FFF  # IO_REPARSE_TAG_CLOUD and CLOUD_1..F
 NO_WINDOW = 0x08000000
 DAY = 86400
 
@@ -75,7 +76,7 @@ def electron_app(base):
                   'DawnGraphiteCache', 'DawnWebGPUCache'))
 
 
-GROUPS = ('Windows 系統', '瀏覽器', '套件管理器', 'IDE 與編輯器', 'AI 與模型', '容器與虛擬機')
+GROUPS = ('Windows 系統', '瀏覽器', 'Office 與 Teams', '套件管理器', 'IDE 與編輯器', 'AI 與模型', '容器與虛擬機')
 
 CATALOG = (
     # Windows
@@ -121,6 +122,29 @@ CATALOG = (
            '網頁與程式碼快取，不含 Cookie、密碼和歷史記錄。請先關閉 Brave。', processes=('brave.exe',)),
     Target('firefox', '瀏覽器', 'Firefox 快取', (rf'{L}\Mozilla\Firefox\Profiles\*\cache2',), SAFE,
            '網頁快取，不含 Cookie、密碼和歷史記錄。請先關閉 Firefox。', processes=('firefox.exe',)),
+
+    # Office and Teams
+    Target('office_updates', 'Office 與 Teams', 'Office 更新下載檔',
+           (r'%ProgramFiles%\Microsoft Office\Updates\Download', r'%ProgramFiles(x86)%\Microsoft Office\Updates\Download'), SAFE,
+           'Office（Click-to-Run）已下載的更新檔。只刪 10 天前的，避免影響正在進行的更新；Office 需要時會再下載。',
+           min_age_days=10, admin=True),
+    Target('office_addins', 'Office 與 Teams', 'Office 增益集快取', (rf'{L}\Microsoft\Office\16.0\Wef',), SAFE,
+           'Word、Excel、Outlook 網頁增益集的快取，下次開啟會重新下載。請先關閉 Office。',
+           processes=('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')),
+    Target('outlook_attachments', 'Office 與 Teams', 'Outlook 附件暫存', (rf'{L}\Microsoft\Windows\INetCache\Content.Outlook',), SAFE,
+           '在 Outlook 直接開啟附件時留下的暫存副本，信件裡的附件不受影響。請先關閉 Outlook。',
+           processes=('OUTLOOK.EXE',)),
+    Target('office_filecache', 'Office 與 Teams', 'Office 文件快取（OneDrive／SharePoint）',
+           (rf'{L}\Microsoft\Office\16.0\OfficeFileCache',), COST,
+           '開過的雲端文件的本機副本。清除前請確認所有文件都已上傳完成（Office「檔案 → 資訊」沒有待上傳），清除後開啟會重新下載。',
+           processes=('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE')),
+    Target('teams', 'Office 與 Teams', 'Microsoft Teams 快取',
+           (rf'{L}\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams', rf'{R}\Microsoft\Teams\Cache',
+            rf'{R}\Microsoft\Teams\Code Cache', rf'{R}\Microsoft\Teams\GPUCache', rf'{R}\Microsoft\Teams\Service Worker\CacheStorage'),
+           COST, 'Microsoft 建議的 Teams 疑難排解方式。聊天記錄存在雲端不受影響，但可能要重新登入、背景和設定會重設。請先結束 Teams。',
+           processes=('ms-teams.exe', 'Teams.exe')),
+    Target('outlook_ost', 'Office 與 Teams', 'Outlook 離線信箱（.ost）', (rf'{L}\Microsoft\Outlook\*.ost',), INFO,
+           '信箱的離線副本，刪了會整個重新同步。要縮小請在 Outlook「帳戶設定 → 變更 → 離線保留郵件」調短期間（例如 1 年）。'),
 
     # Package managers
     Target('npm', '套件管理器', 'npm 快取', (rf'{L}\npm-cache\_cacache', rf'{L}\npm-cache\_npx', rf'{L}\npm-cache\_logs'), SAFE,
@@ -271,7 +295,17 @@ def plain_path(path):
     return path.removeprefix('\\\\?\\')
 
 
+def cloud_folder(meta):
+    """OneDrive and other sync roots carry a cloud reparse tag but are ordinary local folders."""
+    attrs = getattr(meta, 'st_file_attributes', 0)
+    tag = getattr(meta, 'st_reparse_tag', 0)
+    return bool(attrs & REPARSE) and (tag & CLOUD_TAG_MASK) == CLOUD_TAG and not attrs & OFFLINE
+
+
 def unsafe(meta):
+    """Links, mount points and online-only placeholders: never followed, never counted."""
+    if cloud_folder(meta):
+        return 0
     return getattr(meta, 'st_file_attributes', 0) & (REPARSE | OFFLINE)
 
 
