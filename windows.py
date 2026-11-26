@@ -1,0 +1,108 @@
+"""Windows drive discovery, Explorer integration and Recycle Bin operations."""
+
+import ctypes as ct
+import os
+import subprocess
+import uuid
+from ctypes import wintypes as wt
+
+
+def enable_dpi_awareness():
+    """Keep Tk 8.6 at one native DPI throughout the process."""
+    user = ct.windll.user32
+    try:
+        set_awareness = user.SetProcessDpiAwarenessContext
+    except AttributeError:
+        user.SetProcessDPIAware()
+    else:
+        set_awareness.argtypes = (ct.c_void_p,)
+        set_awareness.restype = wt.BOOL
+        set_awareness(ct.c_void_p(-2))  # DPI_AWARENESS_CONTEXT_SYSTEM_AWARE
+
+
+def system_dpi():
+    try:
+        return ct.windll.user32.GetDpiForSystem() or 96
+    except AttributeError:
+        return 96
+
+
+def work_area():
+    area = wt.RECT()
+    if ct.windll.user32.SystemParametersInfoW(0x0030, 0, ct.byref(area), 0):  # SPI_GETWORKAREA
+        return area.left, area.top, area.right, area.bottom
+    return None
+
+
+def drives():
+    kernel = ct.windll.kernel32
+    mask = kernel.GetLogicalDrives()
+    return [(root, kind == 3) for index in range(26) if mask & (1 << index)
+            for root in [f'{chr(65 + index)}:\\']
+            for kind in [kernel.GetDriveTypeW(ct.c_wchar_p(root))] if kind in (2, 3)]
+
+
+def reveal(path, directory=False):
+    if directory:
+        os.startfile(path)
+    else:
+        subprocess.Popen(['explorer.exe', f'/select,{path}'])
+
+
+def method(pointer, index, *types):
+    table = ct.cast(pointer, ct.POINTER(ct.POINTER(ct.c_void_p))).contents
+    return ct.WINFUNCTYPE(ct.c_long, ct.c_void_p, *types)(table[index])
+
+
+def guid(value):
+    return (ct.c_ubyte * 16).from_buffer_copy(uuid.UUID(value).bytes_le)
+
+
+def check(code):
+    if code < 0:
+        raise OSError(f'Windows Shell 錯誤 0x{code & 0xffffffff:08X}')
+
+
+def on_disk(path):
+    """Report stored bytes for compressed and sparse files, logical bytes otherwise."""
+    kernel = ct.WinDLL('kernel32', use_last_error=True)
+    read_size = kernel.GetCompressedFileSizeW
+    read_size.argtypes = (wt.LPCWSTR, ct.POINTER(wt.DWORD))
+    read_size.restype = wt.DWORD
+    high = wt.DWORD()
+    full_path = path if path.startswith('\\\\?\\') else '\\\\?\\' + path
+    ct.set_last_error(0)
+    low = read_size(full_path, ct.byref(high))
+    if low == 0xffffffff and ct.get_last_error():
+        raise ct.WinError(ct.get_last_error())
+    return (high.value << 32) | low
+
+
+def recycle(path, hwnd):
+    """Ask Windows Shell to recycle one file with its native confirmation UI."""
+    ole = ct.windll.ole32
+    shell = ct.windll.shell32
+    check(ole.CoInitializeEx(None, 2))  # COINIT_APARTMENTTHREADED
+    operation = ct.c_void_p()
+    item = ct.c_void_p()
+    try:
+        clsid = guid('3ad05575-8857-4850-9277-11b85bdb8e09')
+        iid = guid('947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8')
+        check(ole.CoCreateInstance(ct.byref(clsid), None, 1, ct.byref(iid), ct.byref(operation)))
+        iid_item = guid('43826d1e-e718-42ee-bc55-a1e261c37bfe')
+        check(shell.SHCreateItemFromParsingName(ct.c_wchar_p(path), None, ct.byref(iid_item), ct.byref(item)))
+        # IFileOperation: SetOwnerWindow, SetOperationFlags, DeleteItem, PerformOperations.
+        check(method(operation, 9, wt.HWND)(operation, hwnd))
+        flags = 0x00080000 | 0x20000000 | 0x00004000 | 0x00001000
+        check(method(operation, 5, wt.DWORD)(operation, flags))
+        check(method(operation, 18, ct.c_void_p, ct.c_void_p)(operation, item, None))
+        check(method(operation, 21)(operation))
+        aborted = wt.BOOL()
+        check(method(operation, 22, ct.POINTER(wt.BOOL))(operation, ct.byref(aborted)))
+        if aborted.value or os.path.lexists(path):
+            raise OSError('資源回收筒作業已取消，或 Windows 無法移動此檔案')
+    finally:
+        for pointer in (item, operation):
+            if pointer:
+                method(pointer, 2)(pointer)
+        ole.CoUninitialize()
