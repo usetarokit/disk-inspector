@@ -13,6 +13,7 @@ from pathlib import Path
 import cleaners
 import ntfs
 import verdict
+from i18n import t
 
 GIB = 1024 ** 3
 DAY = 86400
@@ -36,8 +37,22 @@ CREATE INDEX folders_parent ON folders(parent, size DESC);
 CREATE INDEX duplicates_digest ON duplicates(digest);
 """
 
-RECYCLABLE = (verdict.GREEN, verdict.AMBER)
+RECYCLABLE = (verdict.GREEN, verdict.AMBER, '可刪除', '看情況')
 normal = verdict.normal
+
+
+def growth_label(value):
+    mapping = {'new': 'engine.growth.new', 'grown': 'engine.growth.grown', 'shrunk': 'engine.growth.shrunk',
+               '新出現': 'engine.growth.new', '變大': 'engine.growth.grown', '變小': 'engine.growth.shrunk'}
+    key = mapping.get(value)
+    return t(key) if key else value
+
+
+def plan_action_label(value):
+    mapping = {'deletable': 'engine.plan.deletable', 'duplicate': 'engine.plan.duplicate',
+               '可刪除': 'engine.plan.deletable', '重複副本': 'engine.plan.duplicate'}
+    key = mapping.get(value)
+    return t(key) if key else value
 
 
 def within(path, root):
@@ -60,11 +75,11 @@ def link_reason(path, meta):
             target = os.readlink(path).removeprefix('\\\\?\\')
         except (OSError, ValueError):
             target = None
-        kind = '資料夾連結' if stat.S_ISDIR(meta.st_mode) else '符號連結'
+        kind = t('engine.link.dir') if stat.S_ISDIR(meta.st_mode) else t('engine.link.file')
         if target:
-            return f'{kind} → {target}。實際檔案在目標位置，掃到那裡時已計入，這裡略過以免重複計算。'
-        return f'{kind}或掛載點。實際資料在別處，這裡略過以免重複計算。'
-    return '雲端預留項目：只存在雲端、沒有下載到這台電腦，不佔本機空間。'
+            return t('engine.link.with_target', kind=kind, target=target)
+        return t('engine.link.no_target', kind=kind)
+    return t('engine.link.cloud')
 
 
 def unsafe_attributes(meta):
@@ -77,10 +92,10 @@ def checked_stat(path, parents=False):
         for ancestor in reversed(Path(path).parents):
             meta = os.lstat(ancestor)
             if unsafe_attributes(meta) or not stat.S_ISDIR(meta.st_mode):
-                raise OSError(f'略過連結或離線路徑：{ancestor}')
+                raise OSError(t('engine.err.skip_parent', path=ancestor))
     meta = os.lstat(path)
     if unsafe_attributes(meta):
-        raise OSError(f'略過連結或離線項目：{path}')
+        raise OSError(t('engine.err.skip_item', path=path))
     return meta
 
 
@@ -160,13 +175,13 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
             break
         try:
             if not stat.S_ISDIR(checked_stat(root, parents=True).st_mode) or normal(root) in exclusions:
-                raise OSError('掃描範圍須為可存取的資料夾')
+                raise OSError(t('engine.err.need_dir'))
         except OSError as error:
             issue(root, error)
             continue
         scandir = os.scandir
         drive, suffix = os.path.splitdrive(root)
-        method = '一般掃描'
+        method = t('engine.method.standard')
         if fast and len(drive) == 2 and drive[1] == ':' and suffix == os.sep:
             last_stage = 0
 
@@ -174,25 +189,25 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                 nonlocal last_stage
                 now = time.monotonic()
                 if stage and now - last_stage >= 0.35:
-                    stage(root, f'讀取 NTFS MFT 索引 · {done:,} / {estimated:,} 筆記錄', False)
+                    stage(root, t('engine.method.mft_progress', done=done, estimated=estimated), False)
                     last_stage = now
 
             if stage:
-                stage(root, '正在開啟 NTFS MFT', False)
+                stage(root, t('engine.method.mft_opening'), False)
             try:
                 index = ntfs.open_index(root, cancel, mft_progress)
                 if index is None or cancel.is_set():
                     break
                 scandir = index.scandir
-                method = 'NTFS MFT 快速掃描'
+                method = t('engine.method.mft_fast')
             except ntfs.UnsupportedMft as error:
-                method = f'一般掃描（{error}）'
+                method = t('engine.method.standard_reason', reason=error)
             except OSError as error:
                 code = getattr(error, 'winerror', None)
-                reason = '開啟 MFT 需要系統管理員權限' if code in (5, 1314) else f'Windows 無法讀取 MFT（{code or error}）'
-                method = f'一般掃描（{reason}）'
+                reason = t('engine.method.mft_admin') if code in (5, 1314) else t('engine.method.mft_read_err', err=code or error)
+                method = t('engine.method.standard_reason', reason=reason)
         elif fast:
-            method = '一般掃描（MFT 僅適用於整個 NTFS 磁碟）'
+            method = t('engine.method.mft_ntfs_only')
         if stage:
             stage(root, method, True)
         try:
@@ -224,7 +239,7 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                     continue
                 lower_name = entry.name.lower()
                 if lower_name in {'$recycle.bin', 'system volume information'}:
-                    issue(entry.path, '改由 Windows 管理')
+                    issue(entry.path, t('engine.skip.windows_managed'))
                     continue
                 if lower_name in excluded_names and normal(entry.path) in exclusions:
                     continue
@@ -268,7 +283,7 @@ class Cancelled(Exception):
 def checked_file(row):
     meta = checked_stat(row['path'], parents=True)
     if not stat.S_ISREG(meta.st_mode) or snapshot(meta) != (row['size'], row['mtime'], row['ctime']):
-        raise OSError('檔案自掃描後已變更，請重新掃描')
+        raise OSError(t('engine.err.changed_since_scan'))
     return meta
 
 
@@ -279,7 +294,7 @@ def fingerprint(row, cancel, full):
     with open(row['path'], 'rb') as stream:
         current = os.fstat(stream.fileno())
         if (current.st_dev, current.st_ino) != identity or snapshot(current) != snapshot(meta):
-            raise OSError('開啟時檔案已變更')
+            raise OSError(t('engine.err.changed_on_open'))
         if full:
             while data := stream.read(BLOCK):
                 if cancel.is_set():
@@ -291,10 +306,10 @@ def fingerprint(row, cancel, full):
                 digest.update(stream.read(SAMPLE))
         current = os.fstat(stream.fileno())
         if snapshot(current) != snapshot(meta):
-            raise OSError('比對期間檔案已變更')
+            raise OSError(t('engine.err.changed_during_compare'))
     current = checked_file(row)
     if (current.st_dev, current.st_ino) != identity:
-        raise OSError('比對期間檔案已替換')
+        raise OSError(t('engine.err.replaced_during_compare'))
     return digest.hexdigest(), identity if meta.st_ino else ('path', row['path']), meta.st_nlink
 
 
@@ -340,7 +355,7 @@ def compare(connection, minimum, cancel, progress):
                     try:
                         digest, identity, links = fingerprint(row, cancel, True)
                         if identity != expected:
-                            raise OSError('取樣後檔案已替換')
+                            raise OSError(t('engine.err.replaced_after_sample'))
                         verified[digest].append((row['id'], links))
                     except OSError as error:
                         skipped.append((row['path'], str(error)))
@@ -393,16 +408,16 @@ def compare_baseline(connection, path, cancel):
     try:
         meta = connection.execute('SELECT version, captured FROM previous.baseline_meta LIMIT 1').fetchone()
         if not meta or meta['version'] != 1:
-            raise ValueError('基準檔版本不相容')
+            raise ValueError(t('engine.err.baseline_version'))
         roots = [row['path'] for row in connection.execute('SELECT path FROM previous.baseline_roots ORDER BY path')]
         if roots != scan_roots(connection):
-            raise ValueError('基準與本次掃描的磁碟或資料夾範圍不同，請用相同範圍重掃')
+            raise ValueError(t('engine.err.baseline_roots'))
         with connection:
             connection.execute('DELETE FROM growth')
             connection.execute('''
                 INSERT INTO growth
                 SELECT f.id, coalesce(b.size, 0), f.size - coalesce(b.size, 0),
-                       CASE WHEN b.path IS NULL THEN '新出現' WHEN f.size > b.size THEN '變大' ELSE '變小' END
+                       CASE WHEN b.path IS NULL THEN 'new' WHEN f.size > b.size THEN 'grown' ELSE 'shrunk' END
                 FROM files f LEFT JOIN previous.baseline_files b ON b.path=f.path
                 WHERE b.path IS NULL OR b.size != f.size
             ''')
@@ -413,7 +428,7 @@ def compare_baseline(connection, path, cancel):
     except sqlite3.Error as error:
         if cancel.is_set():
             raise Cancelled from error
-        raise ValueError(f'無法讀取磁碟巡覽基準檔。{error}') from error
+        raise ValueError(t('engine.err.baseline_read', error=error)) from error
     finally:
         connection.set_progress_handler(None, 0)
         connection.execute('DETACH DATABASE previous')
@@ -430,10 +445,12 @@ def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
     low, high = prefix.upper(), prefix.upper()[:-1] + chr(ord(os.sep) + 1)
     connection.set_progress_handler(cancel.is_set, 20000)
     try:
+        green_vals = verdict.db_values(verdict.GREEN)
+        amber_vals = verdict.db_values(verdict.AMBER)
         deletable = connection.execute('''
-            SELECT f.*, NULL AS keep, '可刪除' AS action FROM files f
-            WHERE f.advice=? AND f.path >= ? AND f.path < ? AND f.size >= ?
-            ORDER BY f.size DESC, f.id''', (verdict.GREEN, low, high, PLAN_MINIMUM)).fetchall()
+            SELECT f.*, NULL AS keep, 'deletable' AS action FROM files f
+            WHERE f.advice IN (?, ?) AND f.path >= ? AND f.path < ? AND f.size >= ?
+            ORDER BY f.size DESC, f.id''', (*green_vals, low, high, PLAN_MINIMUM)).fetchall()
         # One kept copy per duplicate group: prefer a copy on another volume, then a protected one, then the oldest.
         copies = connection.execute('''
             WITH grouped AS MATERIALIZED (
@@ -441,12 +458,12 @@ def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
                        first_value(f.path) OVER (
                            PARTITION BY d.digest
                            ORDER BY CASE WHEN NOT (f.path >= ? AND f.path < ?) THEN 0
-                                         WHEN d.links <> 1 OR f.advice NOT IN (?, ?) THEN 1 ELSE 2 END,
+                                         WHEN d.links <> 1 OR f.advice NOT IN (?, ?, ?, ?) THEN 1 ELSE 2 END,
                                     f.mtime, f.path) AS keep
                 FROM duplicates d JOIN files f ON f.id=d.id)
-            SELECT *, '重複副本' AS action FROM grouped
-            WHERE advice=? AND path <> keep AND path >= ? AND path < ?
-            ORDER BY size DESC, id''', (low, high, verdict.GREEN, verdict.AMBER, verdict.AMBER, low, high)).fetchall()
+            SELECT *, 'duplicate' AS action FROM grouped
+            WHERE advice IN (?, ?) AND path <> keep AND path >= ? AND path < ?
+            ORDER BY size DESC, id''', (low, high, *green_vals, *amber_vals, *amber_vals, low, high)).fetchall()
     except sqlite3.OperationalError as error:
         if cancel.is_set():
             raise Cancelled from error
@@ -463,8 +480,8 @@ def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
             progress(index, len(candidates), total, row['path'])
         try:
             meta = checked_file(row)
-            if meta.st_nlink != 1 or policy.classify(row['path'], meta)[1] != row['advice']:
-                raise OSError('清理資格已變更')
+            if meta.st_nlink != 1 or policy.classify(row['path'], meta)[1] != verdict.normalize(row['advice']):
+                raise OSError(t('engine.err.plan_eligibility'))
             estimate = allocation(row['path'])
         except OSError:
             skipped += 1

@@ -10,43 +10,57 @@ import aimodels
 import windows
 from devpages import (BG, FONT, INK, LEVELS, OFF, ON, Page, chip, confirm, load_cache, pretty, save_cache,
                       stamp)
+from i18n import t
 
 
 class AiModels(Page):
-    COLUMNS = (('#0', '模型', 420, 'w'), ('source', '來源', 110, 'w'), ('category', '類別', 110, 'w'),
-               ('size', '大小', 100, 'e'), ('mtime', '最後變動', 100, 'e'), ('state', '判斷', 190, 'w'),
-               ('path', '位置', 420, 'w'))
-
     def __init__(self, parent, app):
-        super().__init__(parent, app, 'AI 模型',
-                         '一個模型一列：Hugging Face 快取、Ollama、LM Studio、ComfyUI／SD 模型資料夾和 PyTorch Hub。'
-                         '同名同大小的重複模型標綠色，可以刪；橘色是你下載的模型，刪了要重新下載。')
+        self.COLUMNS = (
+            ('#0', t('ai.col_model'), 420, 'w'),
+            ('source', t('ai.col_source'), 110, 'w'),
+            ('category', t('ai.col_category'), 110, 'w'),
+            ('size', t('ai.col_size'), 100, 'e'),
+            ('mtime', t('ai.col_mtime'), 100, 'e'),
+            ('state', t('ai.col_state'), 190, 'w'),
+            ('path', t('ai.col_path'), 420, 'w'),
+        )
+        super().__init__(parent, app, t('ai.title'), t('ai.subtitle'))
         self.found = {}
         self.checked = set()
         self.sort = ('size', True)
         self.loaded = False
-        self.find_button = ttk.Button(self.actions, text='重新尋找', style='Primary.TButton', command=self.start)
+        self.find_button = ttk.Button(self.actions, text=t('ai.btn_rescan'), style='Primary.TButton', command=self.start)
         self.find_button.pack(side='right')
         legend = tk.Frame(self.frame, bg=BG)
         legend.pack(fill='x', pady=(0, 6))
-        chip(legend, *LEVELS['safe'][:2], '● 重複副本，可刪')
-        chip(legend, *LEVELS['cost'][:2], '● 刪了要重新下載')
-        self.filter = tk.StringVar(value='全部來源')
-        select = ttk.Combobox(legend, textvariable=self.filter, state='readonly', width=16,
-                              values=('全部來源', 'Hugging Face', 'Ollama', 'LM Studio', 'ComfyUI／SD', 'PyTorch Hub', '只看重複'))
+        chip(legend, *LEVELS['safe'][:2], t('ai.legend_dup'))
+        chip(legend, *LEVELS['cost'][:2], t('ai.legend_redownload'))
+        self._filter_options = [
+            ('all', t('ai.filter_all')),
+            ('Hugging Face', 'Hugging Face'),
+            ('Ollama', 'Ollama'),
+            ('LM Studio', 'LM Studio'),
+            ('ComfyUI / SD', 'ComfyUI / SD'),
+            ('PyTorch Hub', 'PyTorch Hub'),
+            ('duplicates', t('ai.filter_dupes')),
+        ]
+        self._label_to_filter = {label: code for code, label in self._filter_options}
+        self.filter = tk.StringVar(value=t('ai.filter_all'))
+        select = ttk.Combobox(legend, textvariable=self.filter, state='readonly', width=18,
+                              values=[label for _, label in self._filter_options])
         select.pack(side='right')
         select.bind('<<ComboboxSelected>>', lambda _: self.resort())
-        ttk.Label(legend, text='顯示').pack(side='right', padx=6)
+        ttk.Label(legend, text=t('label.show')).pack(side='right', padx=6)
 
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
         self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
-        self.delete_button = ttk.Button(row, text='移除已勾選…', style='Primary.TButton', command=self.delete)
+        self.delete_button = ttk.Button(row, text=t('ai.btn_remove'), style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')
-        ttk.Button(row, text='全部取消', command=self.clear).pack(side='right', padx=6)
-        ttk.Button(row, text='在總管開啟', command=self.reveal).pack(side='right')
+        ttk.Button(row, text=t('btn.clear_all'), command=self.clear).pack(side='right', padx=6)
+        ttk.Button(row, text=t('btn.open_explorer'), command=self.reveal).pack(side='right')
         self.detail = ttk.Label(bottom, foreground=INK, wraplength=self.px(900), justify='left')
         self.detail.pack(fill='x', before=row, pady=(6, 0))
 
@@ -79,7 +93,7 @@ class AiModels(Page):
                 except TypeError:
                     continue
             self.resort()
-            self.status.set(f'顯示 {stamp(when)} 的結果。按「重新尋找」更新。')
+            self.status.set(t('ai.cached_status', when=stamp(when)))
         self.update_summary()
 
     def ensure(self):
@@ -103,7 +117,7 @@ class AiModels(Page):
             aimodels.find(drives, self.cancel, emit, lambda text: self.events.put(('status', text)))
             save_cache('aimodels', [model.to_json() for model in collected])
             total = sum(model.size for model in collected)
-            self.events.put(('status', f'找到 {len(collected):,} 個模型 · 共 {pretty(total)} · {stamp(time.time())}'))
+            self.events.put(('status', t('ai.found_status', count=len(collected), size=pretty(total), when=stamp(time.time()))))
 
         if self.run(task):
             self.find_button.state(['disabled'])
@@ -130,9 +144,9 @@ class AiModels(Page):
         elif event == 'report':
             freed, errors = value
             save_cache('aimodels', [model.to_json() for model in self.found.values()])
-            self.status.set(f'已移除 {pretty(freed)} · 未完成 {len(errors):,} 項。移到資源回收筒的要清空回收筒才會釋出空間。')
+            self.status.set(t('ai.removed_status', freed=pretty(freed), errors=len(errors)))
             if errors:
-                messagebox.showinfo('部分項目未移除', '\n\n'.join(errors[:10]), parent=self.root)
+                messagebox.showinfo(t('ai.partial_remove_title'), '\n\n'.join(errors[:10]), parent=self.root)
 
     def add(self, model):
         iid = self.tree.insert('', 'end', text='')
@@ -141,7 +155,7 @@ class AiModels(Page):
 
     def unused(self):
         try:
-            rows = self.app.models_db.execute("SELECT path FROM models WHERE status='未找到直接引用'").fetchall()
+            rows = self.app.models_db.execute("SELECT path FROM models WHERE status IN ('unused', '未找到直接引用')").fetchall()
             return {os.path.normcase(row[0]) for row in rows}
         except Exception:
             return set()
@@ -150,11 +164,11 @@ class AiModels(Page):
         model = self.found[iid]
         mark = ON if iid in self.checked else OFF
         if model.duplicate_of:
-            state, tag = '重複副本，可刪', 'safe'
+            state, tag = t('ai.state_dup'), 'safe'
         elif unused and os.path.normcase(model.path) in unused:
-            state, tag = '工作流中沒找到引用', 'cost'
+            state, tag = t('ai.state_unused'), 'cost'
         else:
-            state, tag = '刪了要重新下載', 'cost'
+            state, tag = t('ai.state_redownload'), 'cost'
         self.tree.item(iid, text=f'{mark}  {model.name}', tags=(tag,), values=(
             model.source, model.category, pretty(model.size),
             time.strftime('%Y-%m-%d', time.localtime(model.mtime)) if model.mtime else '', state, model.path))
@@ -164,10 +178,11 @@ class AiModels(Page):
         fields = {'#0': lambda m: m.name.lower(), 'source': lambda m: m.source, 'category': lambda m: m.category,
                   'size': lambda m: m.size, 'mtime': lambda m: m.mtime, 'state': lambda m: bool(m.duplicate_of),
                   'path': lambda m: m.path.lower()}
-        choice = self.filter.get()
+        choice = self._label_to_filter.get(self.filter.get(), 'all')
         visible = []
         for iid, model in self.found.items():
-            if choice == '全部來源' or model.source == choice or (choice == '只看重複' and model.duplicate_of):
+            src_match = model.source == choice or (choice == 'ComfyUI / SD' and model.source == 'ComfyUI／SD')
+            if choice == 'all' or src_match or (choice == 'duplicates' and model.duplicate_of):
                 visible.append(iid)
             else:
                 self.tree.detach(iid)
@@ -185,9 +200,9 @@ class AiModels(Page):
         chosen = [self.found[iid] for iid in self.checked if iid in self.found]
         total = sum(model.size for model in self.found.values())
         duplicates = sum(model.size for model in self.found.values() if model.duplicate_of)
-        extra = f' · 其中重複 {pretty(duplicates)}' if duplicates else ''
-        self.summary.configure(text=f'已勾選 {len(chosen):,} 個 · {pretty(sum(m.size for m in chosen))}'
-                                    f'　（共 {len(self.found):,} 個模型 {pretty(total)}{extra}）')
+        extra = t('ai.summary_dup', size=pretty(duplicates)) if duplicates else ''
+        self.summary.configure(text=t('ai.summary', count=len(chosen), selected=pretty(sum(m.size for m in chosen)),
+                                      total_count=len(self.found), total_size=pretty(total), extra=extra))
         self.delete_button.state(['!disabled'] if chosen and not self.busy else ['disabled'])
 
     def click(self, event):
@@ -213,7 +228,7 @@ class AiModels(Page):
             return
         text = model.note
         if model.duplicate_of:
-            text += f'\n同名同大小的另一份：{model.duplicate_of}（保留那一份，這份可以刪）'
+            text += t('ai.detail_dup', path=model.duplicate_of)
         self.detail.configure(text=text)
 
     def reveal(self):
@@ -226,7 +241,7 @@ class AiModels(Page):
             else:
                 subprocess.Popen(['explorer.exe', f'/select,{model.path}'])
         except OSError as error:
-            messagebox.showerror('無法開啟', str(error), parent=self.root)
+            messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
     def delete(self):
         chosen = [(iid, self.found[iid]) for iid in self.checked if iid in self.found]
@@ -234,10 +249,10 @@ class AiModels(Page):
             return
         total = sum(model.size for _, model in chosen)
         lines = [f'{pretty(model.size):>10}  {model.source:<12} {model.name}' for _, model in chosen]
-        warning = ('Ollama 模型會用 ollama rm 移除；其他會移到資源回收筒，可以復原，清空回收筒後才會釋出空間。'
-                   '請先關閉正在使用這些模型的程式。')
-        if not confirm(self.root, self.px, '確認移除模型', f'移除 {len(chosen):,} 個模型 · {pretty(total)}',
-                       lines, warning, '移除'):
+        warning = t('ai.confirm_warning')
+        if not confirm(self.root, self.px, t('ai.confirm_title'),
+                       t('ai.confirm_heading', count=len(chosen), size=pretty(total)),
+                       lines, warning, t('ai.confirm_action')):
             return
         hwnd = int(self.root.wm_frame(), 0)
 
@@ -246,7 +261,7 @@ class AiModels(Page):
             for index, (iid, model) in enumerate(chosen):
                 if self.cancel.is_set():
                     break
-                self.events.put(('status', f'正在移除 {index + 1}/{len(chosen)} · {model.name}'))
+                self.events.put(('status', t('ai.removing', current=index + 1, total=len(chosen), name=model.name)))
                 try:
                     if model.remove == 'ollama':
                         aimodels.remove_ollama(model)

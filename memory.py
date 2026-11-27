@@ -10,10 +10,17 @@ import winreg
 from ctypes import wintypes as wt
 from dataclasses import dataclass, field
 
+from i18n import t
+
 GIB = 1024 ** 3
 MEMORY_KEY = r'SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
 CRASH_KEY = r'SYSTEM\CurrentControlSet\Control\CrashControl'
-DUMPS = {0: '不寫入傾印', 1: '完整記憶體傾印', 2: '核心記憶體傾印', 3: '小型記憶體傾印', 7: '自動記憶體傾印'}
+DUMP_KEYS = {0: 'memory.dump.0', 1: 'memory.dump.1', 2: 'memory.dump.2', 3: 'memory.dump.3', 7: 'memory.dump.7'}
+
+
+def dump_label(code):
+    key = DUMP_KEYS.get(code)
+    return t(key) if key else str(code)
 
 
 @dataclass
@@ -136,15 +143,15 @@ def suggest(report):
     ram = report.ram
     peak_extra = max(0, report.commit_peak - ram)  # what the page file had to back at the busiest moment
     used_peak = sum(item.peak for item in report.files)
-    reasons = [f'開機 {report.uptime_hours:.0f} 小時內，程式向系統要的記憶體（承諾量）最高到 {report.commit_peak / GIB:.1f} GB，'
-               f'但實體記憶體只有 {ram / GIB:.0f} GB；超出的 {peak_extra / GIB:.1f} GB 要靠分頁檔撐住。'
-               f'實際寫進分頁檔的最多 {used_peak / GIB:.1f} GB。']
+    reasons = [t('memory.suggest.commit', hours=report.uptime_hours, peak=report.commit_peak / GIB,
+                 ram=ram / GIB, extra=peak_extra / GIB, used=used_peak / GIB)]
     if report.dump == 1:
         dump_need = ram + 257 * 1024 ** 2
-        reasons.append('當機傾印設為「完整記憶體傾印」，分頁檔至少要等於記憶體大小加 257 MB。')
+        reasons.append(t('memory.suggest.full_dump'))
     elif report.dump in (2, 7):
         dump_need = 4 * GIB if ram <= 64 * GIB else 8 * GIB
-        reasons.append(f'當機傾印為「{DUMPS.get(report.dump, "自動")}」，需保留約 {dump_need / GIB:.0f} GB 寫入傾印。')
+        dump_name = dump_label(report.dump) if report.dump in DUMP_KEYS else t('memory.dump.auto_short')
+        reasons.append(t('memory.suggest.auto_dump', dump=dump_name, need=dump_need / GIB))
     else:
         dump_need = 1 * GIB
     floor = 8 * GIB if ram < 64 * GIB else 4 * GIB
@@ -153,9 +160,9 @@ def suggest(report):
     report.suggest_max = round_gib(max(low * 1.5, low + 8 * GIB))
     usage = report.commit_total / report.commit_limit if report.commit_limit else 0
     if usage >= 0.8:
-        reasons.append(f'現在承諾量 {report.commit_total / GIB:.1f} GB，已用掉上限 {report.commit_limit / GIB:.1f} GB 的 {usage:.0%}，記憶體很吃緊。')
+        reasons.append(t('memory.suggest.tight', total=report.commit_total / GIB, limit=report.commit_limit / GIB, usage=usage))
     if report.uptime_hours < 24:
-        reasons.append('開機不到一天，峰值可能偏低。建議跑過一次平常最重的工作（例如 ComfyUI 產影片、載入大型 LLM）再看。')
+        reasons.append(t('memory.suggest.short_uptime'))
     report.reasons = reasons
     return report
 
@@ -167,36 +174,36 @@ def round_gib(value):
 def describe(report, current_size):
     """Text shown when pagefile.sys is selected."""
     lines = []
-    files = '、'.join(f'{item.path}（{item.size / GIB:.0f} GB，現用 {item.in_use / GIB:.1f} GB，最高 {item.peak / GIB:.1f} GB）'
-                     for item in report.files) or '沒有分頁檔'
-    lines.append(f'實體記憶體 {report.ram / GIB:.0f} GB · 目前承諾 {report.commit_total / GIB:.1f} / 上限 {report.commit_limit / GIB:.1f} GB · 分頁檔：{files}')
-    lines.append(f'設定方式：{"由 Windows 自動管理（會依需要自己長大）" if report.automatic else "自訂大小"} · 當機傾印：{DUMPS.get(report.dump, report.dump)}')
+    files = ' · '.join(t('memory.file_item', path=item.path, size=item.size / GIB,
+                         in_use=item.in_use / GIB, peak=item.peak / GIB)
+                       for item in report.files) or t('memory.no_pagefile')
+    lines.append(t('memory.summary', ram=report.ram / GIB, total=report.commit_total / GIB,
+                   limit=report.commit_limit / GIB, files=files))
+    mode = t('memory.mode_auto') if report.automatic else t('memory.mode_custom')
+    lines.append(t('memory.config', mode=mode, dump=dump_label(report.dump)))
     lines += report.reasons
     try:
         heavy = top_processes()
     except OSError:
         heavy = []
     if heavy:
-        lines.append('目前最佔記憶體的程式：' + '、'.join(f'{name} {size / GIB:.1f} GB' for name, size in heavy))
+        lines.append(t('memory.top_procs', procs=', '.join(f'{name} {size / GIB:.1f} GB' for name, size in heavy)))
     gap = current_size - report.suggest_max
     if current_size < report.suggest_min or report.commit_peak > report.ram * 1.5:
-        verdict = (f'結論：這個分頁檔有在用，不要縮小或關掉。建議範圍 {report.suggest_min / GIB:.0f}–{report.suggest_max / GIB:.0f} GB，'
-                   f'維持「自動管理」就好。真正的解法是加記憶體：峰值需要約 {report.commit_peak / GIB:.0f} GB，'
-                   f'實體只有 {report.ram / GIB:.0f} GB（記憶體、硬碟好貴啊！）。')
+        verdict = t('memory.verdict_keep', min=report.suggest_min / GIB, max=report.suggest_max / GIB,
+                    peak=report.commit_peak / GIB, ram=report.ram / GIB)
     elif gap >= 4 * GIB:
-        verdict = (f'結論：可以縮小。改成「自訂大小」初始 {report.suggest_min / GIB:.0f} GB、最大 {report.suggest_max / GIB:.0f} GB，'
-                   f'約可省下 {gap / GIB:.0f} GB。')
+        verdict = t('memory.verdict_shrink', min=report.suggest_min / GIB, max=report.suggest_max / GIB, gap=gap / GIB)
     else:
-        verdict = f'結論：目前大小合理（建議 {report.suggest_min / GIB:.0f}–{report.suggest_max / GIB:.0f} GB），不用調整。'
+        verdict = t('memory.verdict_ok', min=report.suggest_min / GIB, max=report.suggest_max / GIB)
     lines.append(verdict)
-    lines.append('設定位置：按「虛擬記憶體設定」→「進階」→「變更」，取消「自動管理」後輸入大小，重新開機生效。'
-                 '不要設成 0：記憶體不夠時程式會直接當掉，跑 AI 模型時特別容易發生。')
+    lines.append(t('memory.howto'))
     return '\n'.join(lines)
 
 
 def describe_hibernate(report, current_size):
     return '\n'.join((
-        f'休眠檔用來在休眠時存下整個記憶體內容，目前 {current_size / GIB:.1f} GB（實體記憶體 {report.ram / GIB:.0f} GB）。',
-        '不用「休眠」功能：以系統管理員執行 powercfg /h off，檔案會立刻消失（同時關閉「快速啟動」，開機會慢幾秒）。',
-        '只想保留快速啟動：執行 powercfg /h /type reduced，大約縮到一半。',
+        t('memory.hiber_1', size=current_size / GIB, ram=report.ram / GIB),
+        t('memory.hiber_2'),
+        t('memory.hiber_3'),
     ))

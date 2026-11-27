@@ -15,19 +15,25 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import cleaners
+import i18n
 import projects
+from i18n import t
 
-FONT = 'Microsoft JhengHei UI'
+FONT = i18n.ui_font()
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
 BG, PANEL, LINE, INK, MUTED = '#f7f5f9', '#ffffff', '#ded8e5', '#30263b', '#685e72'
 ON, OFF = '☑', '☐'
 LEVELS = {
-    'safe': ('#166534', '#ecf9f0', '● 安全'),
-    'cost': ('#92560a', '#fff6e6', '● 有重建成本'),
-    'info': ('#5b6474', '#f2f4f7', '○ 僅供查看'),
+    'safe': ('#166534', '#ecf9f0', 'level.safe'),
+    'cost': ('#92560a', '#fff6e6', 'level.cost'),
+    'info': ('#5b6474', '#f2f4f7', 'level.info'),
 }
 DATA = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TaroKit' / 'DiskInspector'
 SETTINGS = DATA / 'settings.json'
+
+
+def level_text(level):
+    return t(LEVELS[level][2])
 
 
 def pretty(size):
@@ -110,7 +116,7 @@ def confirm(root, px, title, heading, lines, warning, action_text):
         dialog.destroy()
 
     ttk.Button(footer, text=action_text, style='Primary.TButton', command=accept).pack(side='right')
-    cancel = ttk.Button(footer, text='取消', command=dialog.destroy)
+    cancel = ttk.Button(footer, text=t('btn.cancel'), command=dialog.destroy)
     cancel.pack(side='right', padx=8)
     cancel.focus_set()
     dialog.bind('<Escape>', lambda _: dialog.destroy())
@@ -168,7 +174,7 @@ class Page:
             for _ in range(400):
                 event, value = self.events.get_nowait()
                 if event == 'error':
-                    messagebox.showerror('作業中止', value, parent=self.root)
+                    messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
                 elif event == 'idle':
                     self.finished()
                 else:
@@ -202,9 +208,7 @@ def app_px(widget, units):
 
 class QuickClean(Page):
     def __init__(self, parent, app):
-        super().__init__(parent, app, '一鍵清理',
-                         '不需要完整掃描。系統、瀏覽器、套件管理器、IDE 和 AI 工具的快取都列在這裡。'
-                         '綠色可以放心清；橘色清了之後要重新下載或重建，預設不勾；灰色只說明位置和處理方式。')
+        super().__init__(parent, app, t('quick.title'), t('quick.subtitle'))
         self.admin = cleaners.is_admin()
         self.measures = {}
         self.checked = set()
@@ -212,25 +216,25 @@ class QuickClean(Page):
         self.items = {}
         self.groups = {}
         if not self.admin:
-            ttk.Button(self.actions, text='以系統管理員重新啟動', command=self.elevate).pack(side='right', padx=(6, 0))
-        self.measure_button = ttk.Button(self.actions, text='重新計算', command=self.measure)
+            ttk.Button(self.actions, text=t('quick.btn_admin'), command=self.elevate).pack(side='right', padx=(6, 0))
+        self.measure_button = ttk.Button(self.actions, text=t('quick.btn_recalc'), command=self.measure)
         self.measure_button.pack(side='right')
         legend = tk.Frame(self.frame, bg=BG)
         legend.pack(fill='x', pady=(0, 6))
-        for color, background, text in LEVELS.values():
-            chip(legend, color, background, text)
-        chip(legend, '#9aa3b2', PANEL, '淡色：目前無法清理（看下方原因）')
+        for color, background, text_key in LEVELS.values():
+            chip(legend, color, background, t(text_key))
+        chip(legend, '#9aa3b2', PANEL, t('level.blocked_legend'))
 
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
         self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
-        self.clean_button = ttk.Button(row, text='清理已勾選…', style='Primary.TButton', command=self.clean)
+        self.clean_button = ttk.Button(row, text=t('quick.btn_clean'), style='Primary.TButton', command=self.clean)
         self.clean_button.pack(side='right')
-        ttk.Button(row, text='全部取消', command=lambda: self.select_all(False)).pack(side='right', padx=6)
-        ttk.Button(row, text='勾選所有綠色項目', command=lambda: self.select_all(True)).pack(side='right')
-        ttk.Button(row, text='在總管開啟', command=self.reveal).pack(side='right', padx=6)
+        ttk.Button(row, text=t('btn.clear_all'), command=lambda: self.select_all(False)).pack(side='right', padx=6)
+        ttk.Button(row, text=t('quick.btn_select_green'), command=lambda: self.select_all(True)).pack(side='right')
+        ttk.Button(row, text=t('btn.open_explorer'), command=self.reveal).pack(side='right', padx=6)
         self.detail = ttk.Label(bottom, foreground=INK, wraplength=self.px(900), justify='left')
         self.detail.pack(fill='x', before=row, pady=(6, 0))
 
@@ -243,8 +247,8 @@ class QuickClean(Page):
         bar.grid(row=0, column=1, sticky='ns')
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
-        for key, label, width, anchor in (('#0', '項目', 360, 'w'), ('size', '可釋放', 175, 'e'),
-                                          ('level', '安全程度', 190, 'w'), ('method', '清理方式', 360, 'w')):
+        for key, label, width, anchor in (('#0', t('quick.col_item'), 360, 'w'), ('size', t('quick.col_reclaim'), 175, 'e'),
+                                          ('level', t('quick.col_safety'), 190, 'w'), ('method', t('quick.col_method'), 360, 'w')):
             self.tree.heading(key, text=label, anchor=anchor)
             self.tree.column(key, width=self.px(width), anchor=anchor, stretch=key == 'method')
         for level, (color, background, _) in LEVELS.items():
@@ -255,10 +259,10 @@ class QuickClean(Page):
         self.tree.bind('<space>', lambda _: self.toggle(self.tree.focus()))
         self.tree.bind('<<TreeviewSelect>>', lambda _: self.describe())
         for group in cleaners.GROUPS:
-            self.groups[group] = self.tree.insert('', 'end', text=group, open=True, tags=('group',))
+            self.groups[group] = self.tree.insert('', 'end', text=cleaners.group_label(group), open=True, tags=('group',))
         for target in cleaners.CATALOG:
             iid = self.tree.insert(self.groups[target.group], 'end', text=f'{OFF}  {target.name}',
-                                   values=('計算中…', LEVELS[target.safety][2], target.method()), tags=('blocked',))
+                                   values=(t('label.calculating'), level_text(target.safety), target.method()), tags=('blocked',))
             self.items[iid] = target
         self.update_summary()
         when, data = load_cache('quick')
@@ -277,7 +281,7 @@ class QuickClean(Page):
                         self.checked.discard(target.key)
                     self.render(target.key)
             self.update_summary()
-            self.status.set(f'顯示 {stamp(when)} 的計算結果。按「重新計算」取得最新大小。')
+            self.status.set(t('quick.cached_status', when=stamp(when)))
             missing = {target.key for target in cleaners.CATALOG if target.key not in self.measures}
             if missing:  # Items added in a newer version than the cached results.
                 self.measure(missing)
@@ -286,7 +290,7 @@ class QuickClean(Page):
 
     def elevate(self):
         if self.app.job or self.busy:
-            messagebox.showinfo('作業進行中', '請等目前作業完成再重新啟動。', parent=self.root)
+            messagebox.showinfo(t('quick.busy_title'), t('quick.busy_msg'), parent=self.root)
             return
         if cleaners.relaunch_as_admin(Path(__file__).with_name('app.py')):
             self.app.close()
@@ -300,9 +304,9 @@ class QuickClean(Page):
             for index, target in enumerate(targets):
                 if self.cancel.is_set():
                     return
-                self.events.put(('status', f'正在計算 {index + 1}/{len(targets)} · {target.name}'))
+                self.events.put(('status', t('quick.measuring', current=index + 1, total=len(targets), name=target.name)))
                 self.events.put(('measured', (target.key, cleaners.measure(target, self.cancel, running, excluded))))
-            self.events.put(('status', '計算完成。點選項目可看說明，點勾選框切換。'))
+            self.events.put(('status', t('quick.measure_done')))
 
         if self.run(task):
             self.measure_button.state(['disabled'])
@@ -347,13 +351,13 @@ class QuickClean(Page):
         measured = self.measures.get(key)
         reason = self.reason(target)
         mark = '' if target.safety == cleaners.INFO else (ON if key in self.checked else OFF) + '  '
-        level = LEVELS[target.safety][2]
+        level = level_text(target.safety)
         if measured and measured.running:
-            level += ' · 程式執行中'
+            level += t('quick.tag_running')
         if target.admin and not self.admin:
-            level += ' · 需管理員'
+            level += t('quick.tag_admin')
         if measured is None:
-            size = '計算中…'
+            size = t('label.calculating')
         elif target.safety == cleaners.INFO or measured.eligible == measured.size:
             size = pretty(measured.size) if measured.roots else '—'
         else:
@@ -368,9 +372,9 @@ class QuickClean(Page):
             if measured and target.safety != cleaners.INFO:
                 totals[target.group] = totals.get(target.group, 0) + measured.eligible
         for group, iid in self.groups.items():
-            self.tree.item(iid, text=f'{group}', values=(pretty(totals.get(group, 0)), '', ''))
+            self.tree.item(iid, text=cleaners.group_label(group), values=(pretty(totals.get(group, 0)), '', ''))
         selected = sum(self.measures[key].eligible for key in self.checked if key in self.measures)
-        self.summary.configure(text=f'已勾選 {len(self.checked)} 項 · 預計釋放約 {pretty(selected)}')
+        self.summary.configure(text=t('quick.summary', count=len(self.checked), size=pretty(selected)))
         self.clean_button.state(['!disabled'] if self.checked and not self.busy else ['disabled'])
 
     def click(self, event):
@@ -423,13 +427,13 @@ class QuickClean(Page):
         lines = [target.note]
         reason = self.reason(target)
         if reason and target.safety != cleaners.INFO:
-            lines.append(f'目前無法清理：{reason}')
+            lines.append(t('quick.detail_blocked', reason=reason))
         if measured and measured.running:
-            lines.append(f'執行中：{", ".join(measured.running)}。建議先關閉，否則使用中的檔案會被略過。')
+            lines.append(t('quick.detail_running', procs=', '.join(measured.running)))
         if measured and measured.roots:
             shown = measured.roots[:3]
-            more = f'（另有 {len(measured.roots) - 3} 個位置）' if len(measured.roots) > 3 else ''
-            lines.append('位置：' + '；'.join(shown) + more)
+            more = t('quick.detail_more_roots', count=len(measured.roots) - 3) if len(measured.roots) > 3 else ''
+            lines.append(t('quick.detail_locations', paths='; '.join(shown), more=more))
         self.detail.configure(text='\n'.join(lines))
 
     def reveal(self):
@@ -445,7 +449,7 @@ class QuickClean(Page):
                 import subprocess
                 subprocess.Popen(['explorer.exe', f'/select,{location}'])
         except OSError as error:
-            messagebox.showerror('無法開啟', str(error), parent=self.root)
+            messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
     def clean(self):
         keys = [target.key for target in cleaners.CATALOG if target.key in self.checked]
@@ -457,10 +461,10 @@ class QuickClean(Page):
             target, measured = cleaners.BY_KEY[key], self.measures[key]
             total += measured.eligible
             lines.append(f'{pretty(measured.eligible):>12}   {target.name}   ·  {target.method()}')
-        warning = ('快取會直接刪除，不經過資源回收筒；需要時程式會自動重建或重新下載。'
-                   '使用中的檔案會自動略過。橘色項目清理後，第一次使用相關工具會比較慢。')
-        if not confirm(self.root, self.px, '確認清理', f'清理 {len(keys)} 項 · 約 {pretty(total)}',
-                       lines, warning, '開始清理'):
+        warning = t('quick.confirm_warning')
+        if not confirm(self.root, self.px, t('quick.confirm_title'),
+                       t('quick.confirm_heading', count=len(keys), size=pretty(total)),
+                       lines, warning, t('quick.confirm_action')):
             return
         hwnd = int(self.root.wm_frame(), 0)
         excluded = (str(self.app.index_directory),)
@@ -472,10 +476,10 @@ class QuickClean(Page):
                 if self.cancel.is_set():
                     break
                 target = cleaners.BY_KEY[key]
-                self.events.put(('cleaned', f'正在清理 {index + 1}/{len(keys)} · {target.name}'))
+                self.events.put(('cleaned', t('quick.cleaning', current=index + 1, total=len(keys), name=target.name)))
 
                 def progress(path, freed, name=target.name):
-                    self.events.put(('cleaned', f'{name} · 已釋放 {pretty(freed)} · {path}'))
+                    self.events.put(('cleaned', t('quick.cleaning_progress', name=name, freed=pretty(freed), path=path)))
 
                 freed, _, errors = cleaners.clean(target, self.cancel, progress, excluded, hwnd)
                 freed_total += freed
@@ -495,7 +499,7 @@ class QuickClean(Page):
                 if event == 'report':
                     self.pending_report = value
                 elif event == 'error':
-                    messagebox.showerror('作業中止', value, parent=self.root)
+                    messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
                 elif event == 'idle':
                     self.finished()
                     if getattr(self, 'pending_report', None):
@@ -511,34 +515,37 @@ class QuickClean(Page):
 
     def show_report(self, freed, report):
         skipped = sum(len(errors) for _, _, errors in report)
-        self.status.set(f'清理完成 · 釋放 {pretty(freed)} · 略過 {skipped:,} 個使用中或無法刪除的項目')
-        lines = [f'{pretty(amount):>12}   {name}' + (f'   （略過 {len(errors):,}）' if errors else '')
+        self.status.set(t('quick.report_status', freed=pretty(freed), skipped=skipped))
+        lines = [f'{pretty(amount):>12}   {name}' + (t('quick.report_skipped', count=len(errors)) if errors else '')
                  for name, amount, errors in report]
         details = [error for _, _, errors in report for error in errors[:5]]
         if details:
-            lines += ['', '略過的項目範例：', *details[:20]]
+            lines += ['', t('quick.report_examples'), *details[:20]]
         dialog = tk.Toplevel(self.root)
-        dialog.title('清理結果')
+        dialog.title(t('quick.report_title'))
         dialog.transient(self.root)
         panel = ttk.Frame(dialog, padding=self.px(16))
         panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text=f'已釋放 {pretty(freed)}', font=(FONT, 13, 'bold')).pack(anchor='w')
+        ttk.Label(panel, text=t('quick.report_freed', freed=pretty(freed)), font=(FONT, 13, 'bold')).pack(anchor='w')
         text = tk.Text(panel, width=90, height=16, font=(FONT, BODY), bg=PANEL, fg=INK, wrap='none')
         text.pack(fill='both', expand=True, pady=8)
         text.insert('1.0', '\n'.join(lines))
         text.configure(state='disabled')
-        ttk.Button(panel, text='關閉', command=dialog.destroy).pack(anchor='e')
+        ttk.Button(panel, text=t('btn.close'), command=dialog.destroy).pack(anchor='e')
         dialog.bind('<Escape>', lambda _: dialog.destroy())
 
 
 class ProjectArtifacts(Page):
-    COLUMNS = (('#0', '專案', 250, 'w'), ('label', '產物', 150, 'w'), ('size', '大小', 100, 'e'),
-               ('idle', '專案最後變動', 110, 'e'), ('rebuild', '重建方式', 170, 'w'), ('path', '位置', 380, 'w'))
-
     def __init__(self, parent, app):
-        super().__init__(parent, app, '開發專案產物',
-                         '像 npkill／kondo 一樣，在程式碼資料夾裡找 node_modules、.venv、target、bin/obj、build 等可重建的資料夾。'
-                         '只有旁邊有 package.json、Cargo.toml、*.csproj 等專案檔時才列出，避免誤判。')
+        self.COLUMNS = (
+            ('#0', t('projects.col_project'), 250, 'w'),
+            ('label', t('projects.col_artifact'), 150, 'w'),
+            ('size', t('projects.col_size'), 100, 'e'),
+            ('idle', t('projects.col_idle'), 110, 'e'),
+            ('rebuild', t('projects.col_rebuild'), 170, 'w'),
+            ('path', t('projects.col_path'), 380, 'w'),
+        )
+        super().__init__(parent, app, t('projects.title'), t('projects.subtitle'))
         settings = load_settings()
         saved = [path for path in settings.get('project_roots', []) if os.path.isdir(path)]
         self.roots = saved or projects.auto_roots([path for path, fixed in app.drive_list if fixed])
@@ -548,44 +555,44 @@ class ProjectArtifacts(Page):
         self.found = {}
         self.checked = set()
         self.sort = ('size', True)
-        self.stop_button = ttk.Button(self.actions, text='停止', command=self.cancel.set)
+        self.stop_button = ttk.Button(self.actions, text=t('btn.stop'), command=self.cancel.set)
         self.stop_button.pack(side='right')
         self.stop_button.state(['disabled'])
-        self.find_button = ttk.Button(self.actions, text='開始尋找', style='Primary.TButton', command=self.start)
+        self.find_button = ttk.Button(self.actions, text=t('projects.btn_start'), style='Primary.TButton', command=self.start)
         self.find_button.pack(side='right', padx=6)
-        ttk.Button(self.actions, text='自動範圍', command=self.auto_scope).pack(side='right')
-        ttk.Button(self.actions, text='只找一個資料夾…', command=lambda: self.choose(replace=True)).pack(side='right', padx=6)
-        ttk.Button(self.actions, text='加入資料夾…', command=self.choose).pack(side='right')
+        ttk.Button(self.actions, text=t('projects.btn_auto_scope'), command=self.auto_scope).pack(side='right')
+        ttk.Button(self.actions, text=t('projects.btn_one_folder'), command=lambda: self.choose(replace=True)).pack(side='right', padx=6)
+        ttk.Button(self.actions, text=t('projects.btn_add_folder'), command=self.choose).pack(side='right')
 
         scope = tk.Frame(self.frame, bg=BG)
         scope.pack(fill='x', pady=(0, 4))
-        ttk.Label(scope, text='範圍').pack(side='left', anchor='n')
+        ttk.Label(scope, text=t('projects.label_scope')).pack(side='left', anchor='n')
         self.scope_label = ttk.Label(scope, textvariable=self.root_path, foreground=INK, font=(FONT, BODY, 'bold'),
                                      wraplength=self.px(900), justify='left')
         self.scope_label.pack(side='left', padx=(6, 0), fill='x', expand=True)
         options = tk.Frame(self.frame, bg=BG)
         options.pack(fill='x', pady=(0, 6))
-        ttk.Label(options, text='超過').pack(side='left')
+        ttk.Label(options, text=t('projects.label_over')).pack(side='left')
         entry = ttk.Entry(options, textvariable=self.days, width=5)
         entry.pack(side='left', padx=4)
         entry.bind('<Return>', lambda _: self.check_stale())
-        ttk.Label(options, text='天沒動的專案算「久未使用」').pack(side='left')
-        ttk.Button(options, text='只勾選久未使用的', command=self.check_stale).pack(side='left', padx=8)
+        ttk.Label(options, text=t('projects.label_stale_days')).pack(side='left')
+        ttk.Button(options, text=t('projects.btn_check_stale'), command=self.check_stale).pack(side='left', padx=8)
         legend = tk.Frame(options, bg=BG)
         legend.pack(side='right')
-        chip(legend, *LEVELS['safe'][:2], '● 久未使用，建議清')
-        chip(legend, *LEVELS['cost'][:2], '● 近期在用，清了要重裝或重建')
+        chip(legend, *LEVELS['safe'][:2], t('projects.legend_stale'))
+        chip(legend, *LEVELS['cost'][:2], t('projects.legend_recent'))
 
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
         self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
-        self.delete_button = ttk.Button(row, text='永久刪除已勾選…', style='Primary.TButton', command=self.delete)
+        self.delete_button = ttk.Button(row, text=t('projects.btn_delete'), style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')
-        ttk.Button(row, text='全部取消', command=lambda: self.set_all(False)).pack(side='right', padx=6)
-        ttk.Button(row, text='全選', command=lambda: self.set_all(True)).pack(side='right')
-        ttk.Button(row, text='在總管開啟', command=self.reveal).pack(side='right', padx=6)
+        ttk.Button(row, text=t('btn.clear_all'), command=lambda: self.set_all(False)).pack(side='right', padx=6)
+        ttk.Button(row, text=t('btn.select_all'), command=lambda: self.set_all(True)).pack(side='right')
+        ttk.Button(row, text=t('btn.open_explorer'), command=self.reveal).pack(side='right', padx=6)
 
         box = ttk.Frame(self.frame)
         box.pack(fill='both', expand=True)
@@ -606,7 +613,7 @@ class ProjectArtifacts(Page):
         self.tree.bind('<Button-1>', self.click)
         self.tree.bind('<space>', lambda _: self.toggle(self.tree.focus()))
         self.update_summary()
-        self.status.set('選擇放程式碼的資料夾（例如 D:\\code 或 C:\\Users\\你\\source\\repos），再按「開始尋找」。')
+        self.status.set(t('projects.status_initial'))
         when, data = load_cache('projects')
         if data:
             for values in data.get('items', []):
@@ -621,10 +628,10 @@ class ProjectArtifacts(Page):
                 self.render(iid)
             self.resort()
             self.update_summary()
-            self.status.set(f'顯示 {stamp(when)} 找到的結果。按「開始尋找」重新整理。')
+            self.status.set(t('projects.cached_status', when=stamp(when)))
 
     def show_roots(self):
-        self.root_path.set('；'.join(self.roots) if self.roots else '（尚未選擇，按「加入資料夾」或「自動範圍」）')
+        self.root_path.set('; '.join(self.roots) if self.roots else t('projects.no_roots'))
 
     def auto_scope(self):
         if self.busy:
@@ -658,7 +665,7 @@ class ProjectArtifacts(Page):
     def start(self):
         roots = [path for path in self.roots if os.path.isdir(path)]
         if not roots:
-            messagebox.showinfo('沒有範圍', '請先加入程式碼資料夾，或按「自動範圍」。', parent=self.root)
+            messagebox.showinfo(t('projects.no_scope_title'), t('projects.no_scope_msg'), parent=self.root)
             return
         save_settings(project_roots=self.roots, stale_days=self.stale_days())
         self.found.clear()
@@ -672,15 +679,15 @@ class ProjectArtifacts(Page):
             now = time.monotonic()
             if now - last[0] > 0.2:
                 last[0] = now
-                self.events.put(('status', f'尋找中 · {path}'))
+                self.events.put(('status', t('projects.searching', path=path)))
 
         def task():
             for root in roots:
                 if self.cancel.is_set():
                     break
                 projects.find(root, self.cancel, lambda item: self.events.put(('found', item)), progress, excluded)
-            label = '已停止' if self.cancel.is_set() else '尋找完成'
-            self.events.put(('done', f'{label} · {time.monotonic() - started:.1f} 秒'))
+            label = t('projects.stopped') if self.cancel.is_set() else t('projects.done_label')
+            self.events.put(('done', t('projects.elapsed', label=label, seconds=time.monotonic() - started)))
 
         if self.run(task):
             self.find_button.state(['disabled'])
@@ -708,8 +715,8 @@ class ProjectArtifacts(Page):
             self.resort()
             self.remember()
             count = len(self.found)
-            self.status.set(f'{value} · 找到 {count:,} 個資料夾 · {pretty(sum(item.size for item in self.found.values()))}'
-                            f'。已預先勾選超過 {self.stale_days()} 天沒動的專案。')
+            self.status.set(t('projects.done_status', head=value, count=count,
+                              size=pretty(sum(item.size for item in self.found.values())), days=self.stale_days()))
         elif event == 'deleted':
             iid, ok = value
             if ok and iid in self.found:
@@ -719,16 +726,16 @@ class ProjectArtifacts(Page):
         elif event == 'report':
             freed, errors = value
             self.remember()
-            self.status.set(f'刪除完成 · 釋放 {pretty(freed)} · 未能刪除 {len(errors):,} 項')
+            self.status.set(t('projects.delete_done', freed=pretty(freed), errors=len(errors)))
             if errors:
-                messagebox.showinfo('部分項目未刪除', '\n\n'.join(errors[:10]), parent=self.root)
+                messagebox.showinfo(t('projects.partial_delete_title'), '\n\n'.join(errors[:10]), parent=self.root)
 
     def render(self, iid):
         item = self.found[iid]
         stale = item.idle_days >= self.stale_days()
         mark = ON if item.path in self.checked else OFF
         name = os.path.basename(item.project) or item.project
-        idle = '今天' if item.idle_days == 0 else f'{item.idle_days:,} 天前'
+        idle = t('projects.idle_today') if item.idle_days == 0 else t('projects.idle_days', days=item.idle_days)
         self.tree.item(iid, text=f'{mark}  {name}', tags=('safe' if stale else 'cost',),
                        values=(f'{item.stack} · {item.label}', pretty(item.size), idle,
                                item.rebuild, item.path))
@@ -749,8 +756,8 @@ class ProjectArtifacts(Page):
     def update_summary(self):
         chosen = [item for item in self.found.values() if item.path in self.checked]
         total = sum(item.size for item in self.found.values())
-        self.summary.configure(text=f'已勾選 {len(chosen):,} 個 · {pretty(sum(item.size for item in chosen))}'
-                                    f'　（共找到 {pretty(total)}）')
+        self.summary.configure(text=t('projects.summary', count=len(chosen), selected=pretty(sum(item.size for item in chosen)),
+                                      total=pretty(total)))
         self.delete_button.state(['!disabled'] if chosen and not self.busy else ['disabled'])
 
     def click(self, event):
@@ -790,7 +797,7 @@ class ProjectArtifacts(Page):
             try:
                 os.startfile(item.path)
             except OSError as error:
-                messagebox.showerror('無法開啟', str(error), parent=self.root)
+                messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
     def delete(self):
         chosen = [(iid, item) for iid, item in self.found.items() if item.path in self.checked]
@@ -799,12 +806,11 @@ class ProjectArtifacts(Page):
         total = sum(item.size for _, item in chosen)
         heavy = sum(1 for _, item in chosen if item.heavy)
         lines = [f'{pretty(item.size):>12}   {item.label:<14}  {item.path}' for _, item in chosen]
-        warning = ('這些資料夾會永久刪除，不經過資源回收筒（node_modules 這類幾萬個小檔案放進回收筒會非常慢）。'
-                   '刪除前會再確認旁邊仍有專案檔。之後用表格中的「重建方式」就能還原。'
-                   + (f'其中 {heavy} 個是依賴或虛擬環境，需要網路重新安裝。' if heavy else '')
-                   + '在 OneDrive 等同步資料夾內刪除，雲端也會一起刪除。')
-        if not confirm(self.root, self.px, '確認永久刪除', f'刪除 {len(chosen):,} 個資料夾 · {pretty(total)}',
-                       lines, warning, '永久刪除'):
+        heavy_text = t('projects.confirm_heavy', count=heavy) if heavy else ''
+        warning = t('projects.confirm_warning', heavy=heavy_text)
+        if not confirm(self.root, self.px, t('projects.confirm_title'),
+                       t('projects.confirm_heading', count=len(chosen), size=pretty(total)),
+                       lines, warning, t('projects.confirm_action')):
             return
 
         def task():
@@ -813,7 +819,7 @@ class ProjectArtifacts(Page):
             for index, (iid, item) in enumerate(chosen):
                 if self.cancel.is_set():
                     break
-                self.events.put(('status', f'正在刪除 {index + 1}/{len(chosen)} · {item.path}'))
+                self.events.put(('status', t('projects.deleting', current=index + 1, total=len(chosen), path=item.path)))
                 ok = projects.delete(item.path, errors)
                 freed += item.size if ok else 0
                 self.events.put(('deleted', (iid, ok)))

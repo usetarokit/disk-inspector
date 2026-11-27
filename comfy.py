@@ -10,6 +10,37 @@ from collections import defaultdict
 from pathlib import Path
 
 from engine import Cancelled, checked_stat, normal, within
+from i18n import t
+
+STATUS_DIRECT = 'direct'
+STATUS_AMBIGUOUS = 'ambiguous'
+STATUS_UNUSED = 'unused'
+STATUS_NO_WORKFLOWS = 'no_workflows'
+STATUS_MISSING = 'missing'
+LEGACY_STATUS = {
+    '有直接引用': STATUS_DIRECT,
+    '同名待核對': STATUS_AMBIGUOUS,
+    '未找到直接引用': STATUS_UNUSED,
+    '缺工作流證據': STATUS_NO_WORKFLOWS,
+    '引用檔未找到': STATUS_MISSING,
+}
+STATUS_KEYS = {
+    STATUS_DIRECT: 'comfy.status.direct',
+    STATUS_AMBIGUOUS: 'comfy.status.ambiguous',
+    STATUS_UNUSED: 'comfy.status.unused',
+    STATUS_NO_WORKFLOWS: 'comfy.status.no_workflows',
+    STATUS_MISSING: 'comfy.status.missing',
+}
+
+
+def normalize_status(value):
+    return LEGACY_STATUS.get(value, value)
+
+
+def status_label(value):
+    code = normalize_status(value)
+    key = STATUS_KEYS.get(code)
+    return t(key) if key else value
 
 
 MODEL_EXT = {'.safetensors', '.sft', '.ckpt', '.pt', '.pth', '.gguf', '.onnx', '.bin', '.pkl', '.patch'}
@@ -131,7 +162,7 @@ def candidates(roots, extensions, exclude, cancel, issue, alias=None):
     for root in roots:
         try:
             if not stat.S_ISDIR(checked_stat(root, parents=True).st_mode):
-                raise OSError('請指定資料夾')
+                raise OSError(t('comfy.err.need_folder'))
         except OSError as error:
             issue(root, error)
             continue
@@ -170,18 +201,18 @@ def candidates(roots, extensions, exclude, cancel, issue, alias=None):
 
 def png_metadata(stream, size):
     if stream.read(8) != b'\x89PNG\r\n\x1a\n':
-        raise ValueError('PNG 檔頭無效')
+        raise ValueError(t('comfy.err.png_header'))
     while stream.tell() + 12 <= size:
         length, kind = struct.unpack('>I4s', stream.read(8))
         if stream.tell() + length + 4 > size:
-            raise ValueError('PNG 資料不完整')
+            raise ValueError(t('comfy.err.png_incomplete'))
         if kind == b'IEND':
             return
         if kind not in (b'tEXt', b'iTXt', b'zTXt'):
             stream.seek(length + 4, os.SEEK_CUR)
             continue
         if length > LIMIT:
-            raise ValueError('PNG 文字欄位超過讀取上限')
+            raise ValueError(t('comfy.err.png_text_limit'))
         data = stream.read(length)
         stream.seek(4, os.SEEK_CUR)
         key, _, contents = data.partition(b'\0')
@@ -197,7 +228,7 @@ def png_metadata(stream, size):
         if compressed:
             contents = zlib.decompressobj().decompress(contents, LIMIT + 1)
             if len(contents) > LIMIT:
-                raise ValueError('PNG 工作流解壓後超過讀取上限')
+                raise ValueError(t('comfy.err.png_decompress_limit'))
         yield json.loads(contents.decode('utf-8'), strict=False)
 
 
@@ -275,7 +306,7 @@ def audit(connection, model_roots, workflow_roots, cancel):
                 target = target[4:]
             target = normal(os.path.join(os.path.dirname(path), target))
             if not any(within(target, root) for root in selected):
-                issue(path, f'模型連結目標未納入所選模型範圍：{target}')
+                issue(path, t('comfy.err.link_outside', target=target))
                 return True
             folder = stat.S_ISDIR(checked_stat(target, parents=True).st_mode)
             aliases.append((path, target, folder))
@@ -304,7 +335,7 @@ def audit(connection, model_roots, workflow_roots, cancel):
         elif target in canonical:
             add_name(canonical[target], display)
         else:
-            issue(display, f'連結目標不在模型檔清單：{target}')
+            issue(display, t('comfy.err.link_not_in_list', target=target))
     newer = {}
     for bucket in versions.values():
         latest, latest_path = max(bucket)
@@ -323,7 +354,7 @@ def audit(connection, model_roots, workflow_roots, cancel):
                 else:
                     data = stream.read(LIMIT + 1)
                     if len(data) > LIMIT:
-                        raise ValueError('JSON 超過 16 MiB 讀取上限')
+                        raise ValueError(t('comfy.err.json_limit'))
                     # Some edited workflow exports have literal newlines inside prompt strings.
                     documents = (json.loads(data.decode('utf-8-sig'), strict=False),)
                 recognized, keys = False, set()
@@ -355,17 +386,17 @@ def audit(connection, model_roots, workflow_roots, cancel):
             if cancel.is_set():
                 raise Cancelled
             workflows = direct[path] | ambiguous[path]
-            status = '有直接引用' if direct[path] else '同名待核對' if ambiguous[path] else '未找到直接引用'
-            reason = '同名或動態載入可能影響結果。確認工作流及自訂節點之後再整理。'
+            status = STATUS_DIRECT if direct[path] else STATUS_AMBIGUOUS if ambiguous[path] else STATUS_UNUSED
+            reason = t('comfy.reason.ambiguous_or_unused')
             if direct[path]:
-                reason = '已找到指定檔名或相對路徑的工作流。請先保留此模型。'
+                reason = t('comfy.reason.direct')
             if not workflow_count:
-                status = '缺工作流證據'
-                reason = '指定資料夾中未讀到 ComfyUI 工作流。請補上工作流範圍。'
+                status = STATUS_NO_WORKFLOWS
+                reason = t('comfy.reason.no_workflows')
             connection.execute('INSERT INTO models VALUES (NULL,?,?,?,?,?,?,?,?)', (
                 path, Path(path).name, status, size, len(workflows), '\n'.join(sorted(workflows)), newer.get(path), reason))
         for name, workflows in missing.items():
             connection.execute('INSERT INTO models VALUES (NULL,?,?,?,?,?,?,?,?)', (
-                min(workflows), name, '引用檔未找到', 0, len(workflows), '\n'.join(sorted(workflows)), None,
-                '工作流引用了這個檔名。請確認模型資料夾、共享模型路徑和檔案名稱。'))
+                min(workflows), name, STATUS_MISSING, 0, len(workflows), '\n'.join(sorted(workflows)), None,
+                t('comfy.reason.missing')))
     return len(inventory), workflow_count, len(missing), issues, examples

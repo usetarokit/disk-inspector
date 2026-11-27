@@ -11,12 +11,14 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import time
 from ctypes import wintypes as wt
 from dataclasses import dataclass, field
 
+from i18n import t
+
 SAFE, COST, INFO = 'safe', 'cost', 'info'
-SAFETY_LABELS = {SAFE: '安全', COST: '有重建成本', INFO: '僅供查看'}
 REPARSE = 0x400
 OFFLINE = 0x1000 | 0x40000 | 0x400000
 CLOUD_TAG, CLOUD_TAG_MASK = 0x9000001A, 0xFFFF0FFF  # IO_REPARSE_TAG_CLOUD and CLOUD_1..F
@@ -24,30 +26,48 @@ NO_WINDOW = 0x08000000
 DAY = 86400
 
 
+def safety_label(level):
+    return t(f'cleaners.safety.{level}')
+
+
+def group_label(group):
+    return t(f'cleaners.group.{group}')
+
+
 @dataclass(frozen=True)
 class Target:
     key: str
     group: str
-    name: str
     paths: tuple
     safety: str
-    note: str
     command: tuple = ()
     command_only: bool = False
     min_age_days: float = 0
     admin: bool = False
     processes: tuple = ()
 
+    @property
+    def name(self):
+        return t(f'cleaners.target.{self.key}.name')
+
+    @property
+    def note(self):
+        return t(f'cleaners.target.{self.key}.note')
+
+    @property
+    def group_label(self):
+        return group_label(self.group)
+
     def method(self):
         if self.key == 'recyclebin':
-            return '清空資源回收筒'
+            return t('cleaners.method.recyclebin')
         if self.safety == INFO:
-            return '手動處理'
-        age = f'（{self.min_age_days:g} 天前的檔案）' if self.min_age_days else ''
+            return t('cleaners.method.manual')
+        age = t('cleaners.method.age_suffix', days=self.min_age_days) if self.min_age_days else ''
         if self.command:
-            fallback = '' if self.command_only else '，沒有此指令時直接刪除內容'
-            return f'執行 {" ".join(self.command)}{fallback}'
-        return f'刪除內容{age}'
+            fallback = '' if self.command_only else t('cleaners.method.cmd_fallback')
+            return t('cleaners.method.run_cmd', cmd=' '.join(self.command), fallback=fallback)
+        return t('cleaners.method.delete_contents', age=age)
 
 
 @dataclass
@@ -76,174 +96,112 @@ def electron_app(base):
                   'DawnGraphiteCache', 'DawnWebGPUCache'))
 
 
-GROUPS = ('Windows 系統', '瀏覽器', 'Office 與 Teams', '套件管理器', 'IDE 與編輯器', 'AI 與模型', '容器與虛擬機')
+GROUPS = ('windows', 'browsers', 'office', 'pkg', 'ide', 'ai', 'containers')
 
 CATALOG = (
     # Windows
-    Target('user_temp', 'Windows 系統', '使用者暫存檔', (r'%TEMP%',), SAFE,
-           '程式執行時留下的暫存檔。只刪 24 小時前且沒有被鎖定的檔案，等同 Windows 儲存空間感知的做法。',
-           min_age_days=1),
-    Target('windows_temp', 'Windows 系統', 'Windows 暫存檔', (rf'{W}\Temp',), SAFE,
-           '系統服務與安裝程式的暫存。只刪 7 天前的檔案。', min_age_days=7, admin=True),
-    Target('wu_download', 'Windows 系統', 'Windows Update 下載快取', (rf'{W}\SoftwareDistribution\Download',), SAFE,
-           '已安裝更新的下載檔。只刪 10 天前的檔案，避免影響正在下載或等待重新開機的更新。',
-           min_age_days=10, admin=True),
-    Target('delivery_opt', 'Windows 系統', '傳遞最佳化快取',
+    Target('user_temp', 'windows', (r'%TEMP%',), SAFE, min_age_days=1),
+    Target('windows_temp', 'windows', (rf'{W}\Temp',), SAFE, min_age_days=7, admin=True),
+    Target('wu_download', 'windows', (rf'{W}\SoftwareDistribution\Download',), SAFE, min_age_days=10, admin=True),
+    Target('delivery_opt', 'windows',
            (rf'{W}\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache',),
-           SAFE, '與其他電腦分享更新用的快取。使用 Windows 內建指令清除。',
-           command=('powershell', '-NoProfile', '-Command', 'Delete-DeliveryOptimizationCache -Force'), admin=True),
-    Target('user_dumps', 'Windows 系統', '程式當機傾印與錯誤報告',
-           (rf'{L}\CrashDumps', rf'{L}\Microsoft\Windows\WER\ReportArchive', rf'{L}\Microsoft\Windows\WER\ReportQueue'),
-           SAFE, '程式當機時產生的 .dmp 與錯誤報告。除非正在除錯，否則不需要保留。'),
-    Target('system_dumps', 'Windows 系統', '系統當機傾印與錯誤報告',
+           SAFE, command=('powershell', '-NoProfile', '-Command', 'Delete-DeliveryOptimizationCache -Force'), admin=True),
+    Target('user_dumps', 'windows',
+           (rf'{L}\CrashDumps', rf'{L}\Microsoft\Windows\WER\ReportArchive', rf'{L}\Microsoft\Windows\WER\ReportQueue'), SAFE),
+    Target('system_dumps', 'windows',
            (rf'{W}\Minidump', rf'{W}\MEMORY.DMP', rf'{W}\LiveKernelReports',
-            rf'{P}\Microsoft\Windows\WER\ReportArchive', rf'{P}\Microsoft\Windows\WER\ReportQueue'),
-           SAFE, '藍色畫面或驅動程式錯誤的傾印。需要分析當機原因時才保留。', admin=True),
-    Target('thumbcache', 'Windows 系統', '縮圖快取', (rf'{L}\Microsoft\Windows\Explorer\thumbcache_*.db',
-                                                   rf'{L}\Microsoft\Windows\Explorer\iconcache_*.db'),
-           SAFE, '檔案總管的縮圖。總管會鎖定使用中的檔案，那些會略過。'),
-    Target('shader_cache', 'Windows 系統', 'DirectX／顯示卡著色器快取',
+            rf'{P}\Microsoft\Windows\WER\ReportArchive', rf'{P}\Microsoft\Windows\WER\ReportQueue'), SAFE, admin=True),
+    Target('thumbcache', 'windows', (rf'{L}\Microsoft\Windows\Explorer\thumbcache_*.db',
+                                     rf'{L}\Microsoft\Windows\Explorer\iconcache_*.db'), SAFE),
+    Target('shader_cache', 'windows',
            (rf'{L}\D3DSCache', rf'{L}\NVIDIA\DXCache', rf'{L}\NVIDIA\GLCache', rf'{L}\AMD\DxCache',
-            rf'{L}\AMD\DxcCache', rf'{L}\AMD\GLCache', rf'{L}\Intel\ShaderCache', rf'{L}Low\NVIDIA\PerDriverVersion\DXCache'),
-           SAFE, '遊戲與繪圖程式編譯過的著色器。清除後第一次開啟可能稍微卡頓。'),
-    Target('recyclebin', 'Windows 系統', '資源回收筒', (), COST,
-           '清空後檔案無法再從資源回收筒復原。勾選前請確認裡面沒有需要的檔案。'),
-    Target('windows_old', 'Windows 系統', '舊版 Windows 安裝（Windows.old）', (r'%SystemDrive%\Windows.old',), INFO,
-           '升級前的系統備份。請到「設定 → 系統 → 儲存空間 → 暫存檔 → 舊版 Windows 安裝」移除。'),
-    Target('hiberfil', 'Windows 系統', '休眠檔（hiberfil.sys）', (r'%SystemDrive%\hiberfil.sys',), INFO,
-           '不用休眠功能時，可用管理員終端機執行 powercfg /h off 移除；會一併停用快速啟動。'),
+            rf'{L}\AMD\DxcCache', rf'{L}\AMD\GLCache', rf'{L}\Intel\ShaderCache', rf'{L}Low\NVIDIA\PerDriverVersion\DXCache'), SAFE),
+    Target('recyclebin', 'windows', (), COST),
+    Target('windows_old', 'windows', (r'%SystemDrive%\Windows.old',), INFO),
+    Target('hiberfil', 'windows', (r'%SystemDrive%\hiberfil.sys',), INFO),
 
     # Browsers
-    Target('chrome', '瀏覽器', 'Google Chrome 快取', chromium(r'Google\Chrome'), SAFE,
-           '網頁與程式碼快取，不含 Cookie、密碼和歷史記錄。請先關閉 Chrome。', processes=('chrome.exe',)),
-    Target('edge', '瀏覽器', 'Microsoft Edge 快取', chromium(r'Microsoft\Edge'), SAFE,
-           '網頁與程式碼快取，不含 Cookie、密碼和歷史記錄。請先關閉 Edge。', processes=('msedge.exe',)),
-    Target('brave', '瀏覽器', 'Brave 快取', chromium(r'BraveSoftware\Brave-Browser'), SAFE,
-           '網頁與程式碼快取，不含 Cookie、密碼和歷史記錄。請先關閉 Brave。', processes=('brave.exe',)),
-    Target('firefox', '瀏覽器', 'Firefox 快取', (rf'{L}\Mozilla\Firefox\Profiles\*\cache2',), SAFE,
-           '網頁快取，不含 Cookie、密碼和歷史記錄。請先關閉 Firefox。', processes=('firefox.exe',)),
+    Target('chrome', 'browsers', chromium(r'Google\Chrome'), SAFE, processes=('chrome.exe',)),
+    Target('edge', 'browsers', chromium(r'Microsoft\Edge'), SAFE, processes=('msedge.exe',)),
+    Target('brave', 'browsers', chromium(r'BraveSoftware\Brave-Browser'), SAFE, processes=('brave.exe',)),
+    Target('firefox', 'browsers', (rf'{L}\Mozilla\Firefox\Profiles\*\cache2',), SAFE, processes=('firefox.exe',)),
 
     # Office and Teams
-    Target('office_updates', 'Office 與 Teams', 'Office 更新下載檔',
-           (r'%ProgramFiles%\Microsoft Office\Updates\Download', r'%ProgramFiles(x86)%\Microsoft Office\Updates\Download'), SAFE,
-           'Office（Click-to-Run）已下載的更新檔。只刪 10 天前的，避免影響正在進行的更新；Office 需要時會再下載。',
-           min_age_days=10, admin=True),
-    Target('office_addins', 'Office 與 Teams', 'Office 增益集快取', (rf'{L}\Microsoft\Office\16.0\Wef',), SAFE,
-           'Word、Excel、Outlook 網頁增益集的快取，下次開啟會重新下載。請先關閉 Office。',
+    Target('office_updates', 'office',
+           (r'%ProgramFiles%\Microsoft Office\Updates\Download', r'%ProgramFiles(x86)%\Microsoft Office\Updates\Download'),
+           SAFE, min_age_days=10, admin=True),
+    Target('office_addins', 'office', (rf'{L}\Microsoft\Office\16.0\Wef',), SAFE,
            processes=('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')),
-    Target('outlook_attachments', 'Office 與 Teams', 'Outlook 附件暫存', (rf'{L}\Microsoft\Windows\INetCache\Content.Outlook',), SAFE,
-           '在 Outlook 直接開啟附件時留下的暫存副本，信件裡的附件不受影響。請先關閉 Outlook。',
+    Target('outlook_attachments', 'office', (rf'{L}\Microsoft\Windows\INetCache\Content.Outlook',), SAFE,
            processes=('OUTLOOK.EXE',)),
-    Target('office_filecache', 'Office 與 Teams', 'Office 文件快取（OneDrive／SharePoint）',
-           (rf'{L}\Microsoft\Office\16.0\OfficeFileCache',), COST,
-           '開過的雲端文件的本機副本。清除前請確認所有文件都已上傳完成（Office「檔案 → 資訊」沒有待上傳），清除後開啟會重新下載。',
+    Target('office_filecache', 'office', (rf'{L}\Microsoft\Office\16.0\OfficeFileCache',), COST,
            processes=('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE')),
-    Target('teams', 'Office 與 Teams', 'Microsoft Teams 快取',
+    Target('teams', 'office',
            (rf'{L}\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams', rf'{R}\Microsoft\Teams\Cache',
             rf'{R}\Microsoft\Teams\Code Cache', rf'{R}\Microsoft\Teams\GPUCache', rf'{R}\Microsoft\Teams\Service Worker\CacheStorage'),
-           COST, 'Microsoft 建議的 Teams 疑難排解方式。聊天記錄存在雲端不受影響，但可能要重新登入、背景和設定會重設。請先結束 Teams。',
-           processes=('ms-teams.exe', 'Teams.exe')),
-    Target('outlook_ost', 'Office 與 Teams', 'Outlook 離線信箱（.ost）', (rf'{L}\Microsoft\Outlook\*.ost',), INFO,
-           '信箱的離線副本，刪了會整個重新同步。要縮小請在 Outlook「帳戶設定 → 變更 → 離線保留郵件」調短期間（例如 1 年）。'),
+           COST, processes=('ms-teams.exe', 'Teams.exe')),
+    Target('outlook_ost', 'office', (rf'{L}\Microsoft\Outlook\*.ost',), INFO),
 
     # Package managers
-    Target('npm', '套件管理器', 'npm 快取', (rf'{L}\npm-cache\_cacache', rf'{L}\npm-cache\_npx', rf'{L}\npm-cache\_logs'), SAFE,
-           '下載過的套件壓縮檔。下次安裝時會重新下載。', command=('npm', 'cache', 'clean', '--force')),
-    Target('yarn', '套件管理器', 'Yarn 快取', (rf'{L}\Yarn\Cache', rf'{L}\Yarn\Berry\cache'), SAFE,
-           '下載過的套件。下次安裝時會重新下載。', command=('yarn', 'cache', 'clean')),
-    Target('pnpm', '套件管理器', 'pnpm 套件庫（只清未被引用的套件）', (rf'{L}\pnpm\store', rf'{L}\pnpm-store'), SAFE,
-           'pnpm 用硬連結共用套件，直接刪除會讓專案失去套件。這裡只執行 pnpm store prune，移除沒有專案在用的部分；大小顯示整個套件庫。',
-           command=('pnpm', 'store', 'prune'), command_only=True),
-    Target('bun', '套件管理器', 'Bun 快取', (rf'{U}\.bun\install\cache',), SAFE,
-           '下載過的套件。下次安裝時會重新下載。', command=('bun', 'pm', 'cache', 'rm')),
-    Target('pip', '套件管理器', 'pip 快取', (rf'{L}\pip\Cache', rf'{L}\pip\cache'), SAFE,
-           '下載與建置過的 wheel。下次安裝時會重新下載。', command=('pip', 'cache', 'purge')),
-    Target('uv', '套件管理器', 'uv 快取', (rf'{L}\uv\cache',), SAFE,
-           'uv 下載與建置過的套件。使用中的虛擬環境不受影響。', command=('uv', 'cache', 'clean')),
-    Target('poetry', '套件管理器', 'Poetry 快取', (rf'{L}\pypoetry\Cache',), SAFE, '下載過的套件與 metadata。'),
-    Target('conda', '套件管理器', 'Conda 套件快取',
+    Target('npm', 'pkg', (rf'{L}\npm-cache\_cacache', rf'{L}\npm-cache\_npx', rf'{L}\npm-cache\_logs'), SAFE,
+           command=('npm', 'cache', 'clean', '--force')),
+    Target('yarn', 'pkg', (rf'{L}\Yarn\Cache', rf'{L}\Yarn\Berry\cache'), SAFE, command=('yarn', 'cache', 'clean')),
+    Target('pnpm', 'pkg', (rf'{L}\pnpm\store', rf'{L}\pnpm-store'), SAFE, command=('pnpm', 'store', 'prune'), command_only=True),
+    Target('bun', 'pkg', (rf'{U}\.bun\install\cache',), SAFE, command=('bun', 'pm', 'cache', 'rm')),
+    Target('pip', 'pkg', (rf'{L}\pip\Cache', rf'{L}\pip\cache'), SAFE, command=('pip', 'cache', 'purge')),
+    Target('uv', 'pkg', (rf'{L}\uv\cache',), SAFE, command=('uv', 'cache', 'clean')),
+    Target('poetry', 'pkg', (rf'{L}\pypoetry\Cache',), SAFE),
+    Target('conda', 'pkg',
            (rf'{U}\anaconda3\pkgs', rf'{U}\miniconda3\pkgs', rf'{U}\miniforge3\pkgs', rf'{U}\mambaforge\pkgs',
             rf'{U}\.conda\pkgs', rf'{P}\anaconda3\pkgs', rf'{P}\miniconda3\pkgs'), SAFE,
-           '使用 conda clean --all 移除未使用的套件與壓縮檔，環境不受影響。',
            command=('conda', 'clean', '--all', '-y'), command_only=True),
-    Target('nuget_http', '套件管理器', 'NuGet HTTP 快取', (rf'{L}\NuGet\v3-cache', rf'{L}\NuGet\plugins-cache',
-                                                       rf'{L}\Temp\NuGetScratch'), SAFE,
-           'NuGet 下載過的索引與套件。', command=('dotnet', 'nuget', 'locals', 'http-cache', '--clear')),
-    Target('nuget_packages', '套件管理器', 'NuGet 全域套件', (rf'{U}\.nuget\packages',), COST,
-           '所有 .NET 專案共用的套件。清除後每個專案都要重新 restore，請先關閉 Visual Studio 和 Rider。',
+    Target('nuget_http', 'pkg', (rf'{L}\NuGet\v3-cache', rf'{L}\NuGet\plugins-cache', rf'{L}\Temp\NuGetScratch'), SAFE,
+           command=('dotnet', 'nuget', 'locals', 'http-cache', '--clear')),
+    Target('nuget_packages', 'pkg', (rf'{U}\.nuget\packages',), COST,
            command=('dotnet', 'nuget', 'locals', 'global-packages', '--clear'), processes=('devenv.exe', 'rider64.exe')),
-    Target('gradle', '套件管理器', 'Gradle 快取與 Wrapper', (rf'{U}\.gradle\caches', rf'{U}\.gradle\wrapper\dists'), COST,
-           '依賴與 Gradle 發行版。清除後第一次建置會重新下載。請先停止 Gradle daemon（gradle --stop）。',
+    Target('gradle', 'pkg', (rf'{U}\.gradle\caches', rf'{U}\.gradle\wrapper\dists'), COST,
            processes=('java.exe', 'studio64.exe', 'idea64.exe')),
-    Target('maven', '套件管理器', 'Maven 本機儲存庫', (rf'{U}\.m2\repository',), COST,
-           '所有 Maven 專案的依賴。清除後會重新下載，離線時無法建置。'),
-    Target('cargo', '套件管理器', 'Cargo 套件快取', (rf'{U}\.cargo\registry\cache', rf'{U}\.cargo\registry\src',
-                                                  rf'{U}\.cargo\git\checkouts'), SAFE,
-           'crates.io 下載檔與解壓後的原始碼。已安裝的工具不受影響。'),
-    Target('go_build', '套件管理器', 'Go 建置快取', (rf'{L}\go-build',), SAFE,
-           '編譯結果快取。下次建置會重新編譯。', command=('go', 'clean', '-cache')),
-    Target('go_mod', '套件管理器', 'Go 模組快取', (rf'{U}\go\pkg\mod',), COST,
-           '所有 Go 模組的原始碼。清除後會重新下載。', command=('go', 'clean', '-modcache')),
-    Target('pub', '套件管理器', 'Dart／Flutter pub 快取', (rf'{L}\Pub\Cache',), COST,
-           'Flutter 與 Dart 套件。清除後每個專案要重新 pub get。', command=('dart', 'pub', 'cache', 'clean', '-f')),
-    Target('composer', '套件管理器', 'Composer 快取', (rf'{L}\Composer',), SAFE, 'PHP 套件下載快取。',
-           command=('composer', 'clear-cache')),
-    Target('deno', '套件管理器', 'Deno 快取', (rf'{L}\deno',), SAFE, '遠端模組與編譯快取。'),
-    Target('vcpkg', '套件管理器', 'vcpkg 二進位快取', (rf'{L}\vcpkg\archives', rf'{L}\vcpkg\downloads'), SAFE,
-           '建置過的 C/C++ 套件。下次會重新編譯或下載。'),
-    Target('sccache', '套件管理器', 'sccache 編譯快取', (rf'{L}\Mozilla\sccache\cache',), SAFE, 'Rust／C++ 共用編譯快取。'),
-    Target('node_gyp', '套件管理器', 'node-gyp／Electron 下載快取',
-           (rf'{L}\node-gyp\Cache', rf'{L}\electron\Cache', rf'{L}\electron-builder\Cache'), SAFE,
-           'Node 標頭檔與 Electron 執行檔下載。'),
-    Target('playwright', '套件管理器', 'Playwright／Puppeteer／Cypress 瀏覽器',
-           (rf'{L}\ms-playwright', rf'{U}\.cache\puppeteer', rf'{L}\Cypress\Cache'), COST,
-           '測試用瀏覽器。清除後要重新執行 npx playwright install 等指令。'),
+    Target('maven', 'pkg', (rf'{U}\.m2\repository',), COST),
+    Target('cargo', 'pkg', (rf'{U}\.cargo\registry\cache', rf'{U}\.cargo\registry\src', rf'{U}\.cargo\git\checkouts'), SAFE),
+    Target('go_build', 'pkg', (rf'{L}\go-build',), SAFE, command=('go', 'clean', '-cache')),
+    Target('go_mod', 'pkg', (rf'{U}\go\pkg\mod',), COST, command=('go', 'clean', '-modcache')),
+    Target('pub', 'pkg', (rf'{L}\Pub\Cache',), COST, command=('dart', 'pub', 'cache', 'clean', '-f')),
+    Target('composer', 'pkg', (rf'{L}\Composer',), SAFE, command=('composer', 'clear-cache')),
+    Target('deno', 'pkg', (rf'{L}\deno',), SAFE),
+    Target('vcpkg', 'pkg', (rf'{L}\vcpkg\archives', rf'{L}\vcpkg\downloads'), SAFE),
+    Target('sccache', 'pkg', (rf'{L}\Mozilla\sccache\cache',), SAFE),
+    Target('node_gyp', 'pkg', (rf'{L}\node-gyp\Cache', rf'{L}\electron\Cache', rf'{L}\electron-builder\Cache'), SAFE),
+    Target('playwright', 'pkg', (rf'{L}\ms-playwright', rf'{U}\.cache\puppeteer', rf'{L}\Cypress\Cache'), COST),
 
     # IDEs
-    Target('vscode', 'IDE 與編輯器', 'VS Code 快取與記錄', electron_app('Code') + electron_app('Code - Insiders'), SAFE,
-           '編輯器的快取、擴充套件安裝檔和記錄，不含設定與擴充套件。請先關閉 VS Code。',
+    Target('vscode', 'ide', electron_app('Code') + electron_app('Code - Insiders'), SAFE,
            processes=('Code.exe', 'Code - Insiders.exe')),
-    Target('cursor', 'IDE 與編輯器', 'Cursor／Windsurf 快取與記錄', electron_app('Cursor') + electron_app('Windsurf'), SAFE,
-           '編輯器的快取、擴充套件安裝檔和記錄，不含設定與擴充套件。請先關閉編輯器。',
+    Target('cursor', 'ide', electron_app('Cursor') + electron_app('Windsurf'), SAFE,
            processes=('Cursor.exe', 'Windsurf.exe')),
-    Target('vscode_workspaces', 'IDE 與編輯器', 'VS Code 系列：60 天未開的工作區狀態',
+    Target('vscode_workspaces', 'ide',
            (rf'{R}\Code\User\workspaceStorage', rf'{R}\Cursor\User\workspaceStorage', rf'{R}\Windsurf\User\workspaceStorage'),
-           COST, '每個開過的資料夾都會留一份狀態（部分擴充套件的索引很大）。只刪 60 天沒更新的，會失去那些專案的開啟分頁等狀態。',
-           min_age_days=60, processes=('Code.exe', 'Cursor.exe', 'Windsurf.exe')),
-    Target('vs_cache', 'IDE 與編輯器', 'Visual Studio 元件快取',
+           COST, min_age_days=60, processes=('Code.exe', 'Cursor.exe', 'Windsurf.exe')),
+    Target('vs_cache', 'ide',
            (rf'{L}\Microsoft\VisualStudio\*\ComponentModelCache', rf'{L}\Microsoft\VSApplicationInsights',
-            rf'{L}\Microsoft\VisualStudio\*\Designer\ShadowCache'), SAFE,
-           'MEF 元件與設計工具快取，Visual Studio 啟動時重建。請先關閉 Visual Studio。', processes=('devenv.exe',)),
-    Target('vs_packages', 'IDE 與編輯器', 'Visual Studio 安裝套件快取', (rf'{P}\Microsoft\VisualStudio\Packages',), COST,
-           'Visual Studio Installer 修復與更新用的安裝檔。清除後修復或修改時會重新下載。', admin=True),
-    Target('jetbrains', 'IDE 與編輯器', 'JetBrains IDE 快取與記錄', (rf'{L}\JetBrains\*\caches', rf'{L}\JetBrains\*\log',
-                                                                rf'{L}\Google\AndroidStudio*\caches'), SAFE,
-           '等同 File → Invalidate Caches。請先關閉 IDE，下次開啟會重新建立索引。', processes=JETBRAINS),
-    Target('android_avd', 'IDE 與編輯器', 'Android 模擬器與系統映像', (rf'{U}\.android\avd', rf'{L}\Android\Sdk\system-images'), INFO,
-           '請從 Android Studio 的 Device Manager 與 SDK Manager 刪除不用的模擬器和映像。'),
+            rf'{L}\Microsoft\VisualStudio\*\Designer\ShadowCache'), SAFE, processes=('devenv.exe',)),
+    Target('vs_packages', 'ide', (rf'{P}\Microsoft\VisualStudio\Packages',), COST, admin=True),
+    Target('jetbrains', 'ide', (rf'{L}\JetBrains\*\caches', rf'{L}\JetBrains\*\log',
+                                rf'{L}\Google\AndroidStudio*\caches'), SAFE, processes=JETBRAINS),
+    Target('android_avd', 'ide', (rf'{U}\.android\avd', rf'{L}\Android\Sdk\system-images'), INFO),
 
     # AI
-    Target('hf_hub', 'AI 與模型', 'Hugging Face 模型快取', (rf'{U}\.cache\huggingface\hub', r'%HF_HOME%\hub'), COST,
-           '下載過的模型與資料集。清除後要重新下載，可能很大。可用 huggingface-cli delete-cache 逐一挑選。'),
-    Target('hf_xet', 'AI 與模型', 'Hugging Face Xet 傳輸快取', (rf'{U}\.cache\huggingface\xet', r'%HF_HOME%\xet'), SAFE,
-           '下載時的分塊快取，模型本體在 hub 資料夾。'),
-    Target('torch', 'AI 與模型', 'PyTorch Hub 與權重快取', (rf'{U}\.cache\torch', r'%TORCH_HOME%'), COST,
-           'torchvision 等下載的預訓練權重。清除後要重新下載。'),
-    Target('ml_compile', 'AI 與模型', 'Triton／CUDA 編譯快取', (rf'{U}\.triton\cache', rf'{R}\NVIDIA\ComputeCache',
-                                                          rf'{L}\torch_extensions', r'%TEMP%\torchinductor_*'), SAFE,
-           'GPU kernel 編譯結果。下次執行時重新編譯，第一次會比較慢。'),
-    Target('ollama', 'AI 與模型', 'Ollama 模型', (rf'{U}\.ollama\models', r'%OLLAMA_MODELS%'), INFO,
-           '請用 ollama list 查看，再用 ollama rm <模型> 移除不用的模型。'),
-    Target('lmstudio', 'AI 與模型', 'LM Studio 模型', (rf'{U}\.lmstudio\models', rf'{U}\.cache\lm-studio\models'), INFO,
-           '請在 LM Studio 的 My Models 頁面刪除不用的模型。'),
+    Target('hf_hub', 'ai', (rf'{U}\.cache\huggingface\hub', r'%HF_HOME%\hub'), COST),
+    Target('hf_xet', 'ai', (rf'{U}\.cache\huggingface\xet', r'%HF_HOME%\xet'), SAFE),
+    Target('torch', 'ai', (rf'{U}\.cache\torch', r'%TORCH_HOME%'), COST),
+    Target('ml_compile', 'ai', (rf'{U}\.triton\cache', rf'{R}\NVIDIA\ComputeCache',
+                                rf'{L}\torch_extensions', r'%TEMP%\torchinductor_*'), SAFE),
+    Target('ollama', 'ai', (rf'{U}\.ollama\models', r'%OLLAMA_MODELS%'), INFO),
+    Target('lmstudio', 'ai', (rf'{U}\.lmstudio\models', rf'{U}\.cache\lm-studio\models'), INFO),
 
     # Containers
-    Target('docker', '容器與虛擬機', 'Docker Desktop 虛擬磁碟',
-           (rf'{L}\Docker\wsl\disk\docker_data.vhdx', rf'{L}\Docker\wsl\data\ext4.vhdx', rf'{L}\Docker\wsl\main\ext4.vhdx'), INFO,
-           '映像、容器和建置快取都在這個虛擬磁碟。先用 docker system df 查看，再用 docker builder prune 或 docker image prune 清理；'
-           '虛擬磁碟不會自動縮小，需要在 Docker Desktop 的 Troubleshoot → Clean / Purge data 或用 Optimize-VHD 壓縮。'),
-    Target('wsl', '容器與虛擬機', 'WSL 發行版虛擬磁碟', (rf'{L}\Packages\*\LocalState\ext4.vhdx', rf'{L}\wsl\*\ext4.vhdx'), INFO,
-           '在發行版內清理後，可執行 wsl --manage <發行版> --set-sparse true 讓虛擬磁碟自動歸還空間。'),
+    Target('docker', 'containers',
+           (rf'{L}\Docker\wsl\disk\docker_data.vhdx', rf'{L}\Docker\wsl\data\ext4.vhdx', rf'{L}\Docker\wsl\main\ext4.vhdx'), INFO),
+    Target('wsl', 'containers', (rf'{L}\Packages\*\LocalState\ext4.vhdx', rf'{L}\wsl\*\ext4.vhdx'), INFO),
 )
 BY_KEY = {target.key: target for target in CATALOG}
 
@@ -256,13 +214,15 @@ def is_admin():
 
 
 def relaunch_as_admin(script):
-    executable = sys_executable()
-    result = ct.windll.shell32.ShellExecuteW(None, 'runas', executable, f'"{script}"', None, 1)
+    if getattr(sys, 'frozen', False):
+        result = ct.windll.shell32.ShellExecuteW(None, 'runas', sys.executable, '', None, 1)
+    else:
+        executable = sys_executable()
+        result = ct.windll.shell32.ShellExecuteW(None, 'runas', executable, f'"{script}"', None, 1)
     return result > 32
 
 
 def sys_executable():
-    import sys
     executable = sys.executable
     windowed = os.path.join(os.path.dirname(executable), 'pythonw.exe')
     return windowed if os.path.isfile(windowed) else executable
@@ -407,15 +367,15 @@ def measure(target, cancel, running=frozenset(), excluded=()):
 def can_clean(target, measured, admin):
     """Return None when the target may be cleaned, otherwise the reason it may not."""
     if target.safety == INFO:
-        return '僅供查看，請依說明手動處理'
+        return t('cleaners.can_clean.info')
     if target.admin and not admin:
-        return '需要以系統管理員身分執行'
+        return t('cleaners.can_clean.admin')
     if not measured or (not measured.eligible and target.key != 'recyclebin'):
-        return '沒有可清理的內容'
+        return t('cleaners.can_clean.empty')
     if target.key == 'recyclebin' and not measured.size:
-        return '資源回收筒是空的'
+        return t('cleaners.can_clean.recycle_empty')
     if target.command_only and not measured.tool:
-        return f'找不到 {target.command[0]} 指令'
+        return t('cleaners.can_clean.no_cmd', cmd=target.command[0])
     return None
 
 
@@ -458,7 +418,7 @@ def delete_contents(root, cutoff, cancel, excluded, errors, progress):
                     if count % 200 == 0:
                         progress(plain, freed)
             except PermissionError:
-                errors.append(f'{plain} · 使用中或沒有權限')
+                errors.append(t('cleaners.err.in_use', path=plain))
             except OSError as error:
                 errors.append(f'{plain} · {error.strerror or error}')
     for folder in reversed(folders[1:]):
@@ -475,8 +435,8 @@ def run_command(target, tool):
                                creationflags=NO_WINDOW, errors='replace')
     if completed.returncode:
         message = (completed.stderr or completed.stdout).strip().splitlines()
-        raise OSError(f'{" ".join(target.command)} 結束代碼 {completed.returncode}'
-                      + (f'：{message[-1]}' if message else ''))
+        detail = f': {message[-1]}' if message else ''
+        raise OSError(t('cleaners.err.cmd_code', cmd=' '.join(target.command), code=completed.returncode, detail=detail))
 
 
 def clean(target, cancel, progress, excluded=(), hwnd=None):
@@ -486,7 +446,7 @@ def clean(target, cancel, progress, excluded=(), hwnd=None):
         before, items = recycle_bin_size()
         code = ct.windll.shell32.SHEmptyRecycleBinW(hwnd, None, 0x1 | 0x2 | 0x4)
         if code not in (0, -2147418113):  # S_OK, E_UNEXPECTED when already empty
-            errors.append(f'資源回收筒 · Windows 錯誤 0x{code & 0xffffffff:08X}')
+            errors.append(t('cleaners.err.recycle_win', code=code & 0xffffffff))
         after, _ = recycle_bin_size()
         return max(0, before - after), items, errors
     tool = shutil.which(target.command[0]) if target.command else None
@@ -499,7 +459,7 @@ def clean(target, cancel, progress, excluded=(), hwnd=None):
         after = measure(target, cancel, excluded=excluded).size
         return max(0, before - after), 0, errors
     if target.command_only:
-        return 0, 0, [f'找不到 {target.command[0]} 指令']
+        return 0, 0, [t('cleaners.can_clean.no_cmd', cmd=target.command[0])]
     cutoff = time.time() - target.min_age_days * DAY
     freed = count = 0
     for path, meta in resolve(target):

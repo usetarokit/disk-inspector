@@ -1,8 +1,106 @@
-# TaroKit AI開發人員磁碟巡覽
+# TaroKit Disk Inspector
 
-> 記憶體、硬碟好貴啊！
+[English](#english) · [繁體中文](#繁體中文)
 
-Windows 10／11 上給開發者和本機 AI 使用者用的磁碟清理工具。只需要 Windows 版 Python 3.12，介面用內建的 Tk，資料存在 SQLite。雙擊 `Start Disk Inspector.cmd` 就能啟動，也可以在終端機執行 `py -3.12 app.py` 查看錯誤訊息。
+![TaroKit Disk Inspector — 磁碟巡覽](docs/images/disk-inspector-banner.png)
+
+## English
+
+Find out what fills your Windows drive and what it would take to recover the space. Quick Clean inventories known caches. A folder or drive scan reveals large files, duplicate content, old project outputs and locally stored AI models.
+
+[![Quick Clean showing reclaimable space, safety ratings and cleanup methods](docs/images/quick-clean-en.png)](docs/images/quick-clean-en.png)
+
+### Install v0.2.1
+
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.1), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+
+| Edition | Getting started |
+| --- | --- |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.2.1.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
+| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.2.1.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
+| Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
+
+> **Windows SmartScreen:** The v0.2.1 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
+
+**Install from PowerShell.** Open PowerShell in the folder containing the installer and run the command below. It waits for silent installation to finish. Open the app from Start afterward.
+
+```powershell
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+```
+
+### First scan
+
+Select a drive or folder and start a scan. Use the treemap to find the largest folders, or inspect duplicate files by full SHA-256 hash. For developer caches, open Quick Clean and read the cleanup method for each item before selecting it. Some caches can be rebuilt, while removing a model can require a large download. Start with ordinary user permissions. The NTFS MFT fast scan and certain cleanup operations require elevation.
+
+### How it works
+
+| Layer | Design |
+| --- | --- |
+| Desktop UI | Python and Tk render the interface. Background workers send progress events to the UI while scans run. |
+| Storage analysis | `engine.py` indexes file metadata in SQLite. `ntfs.py` provides the optional NTFS fast scan. Scan results and settings are stored locally in `%LOCALAPPDATA%\TaroKit\DiskInspector`. |
+| Cleanup rules | `cleaners.py` defines known targets and cleanup methods. `verdict.py` classifies findings and explains them. Project markers help identify rebuildable dependency folders. |
+| AI models | The inventory covers Hugging Face, Ollama and LM Studio. The ComfyUI audit compares model names against references in the workflow JSON and PNG files it finds. |
+| Distribution | PyInstaller packages the app and resources. Inno Setup builds the installer. The interface supports English, Traditional Chinese (Taiwan and Hong Kong), Simplified Chinese, Japanese, Korean, Spanish and Brazilian Portuguese. |
+
+### Build from source
+
+With Windows Python 3.12, PyInstaller and Inno Setup 6 installed, run the following commands from the source directory. The build writes the portable ZIP to `release\` and creates the installer when it finds the Inno Setup compiler.
+
+```powershell
+py -3.12 check_i18n.py
+.\build.ps1
+```
+
+The packaged Python runtime includes its license at `_internal/licenses/python/LICENSE.txt`.
+
+### Design inspiration
+
+- Exploring disk usage — [WinDirStat](https://github.com/windirstat/windirstat) · [WizTree](https://diskanalyzer.com/)
+- Finding duplicate files — [Czkawka](https://github.com/qarmin/czkawka)
+- Reviewing cleanup targets — [BleachBit](https://github.com/bleachbit/bleachbit)
+- Identifying build artifacts and dependency folders — [npkill](https://github.com/voidcosmos/npkill) · [kondo](https://github.com/tbillington/kondo)
+
+### Technical references
+
+- [Hugging Face cache management](https://huggingface.co/docs/huggingface_hub/guides/manage-cache)
+- [ComfyUI model search paths](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)
+
+## 繁體中文
+
+磁碟巡覽協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容。
+
+[![一鍵清理的繁體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
+
+### 安裝 v0.2.1
+
+從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.1) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+
+| 方式 | 操作 |
+| --- | --- |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.2.1.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
+| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.2.1.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
+| 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
+
+> **Windows SmartScreen 提示：** v0.2.1 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
+
+**PowerShell 靜默安裝。** 在安裝檔所在的資料夾開啟 PowerShell 並執行以下指令。安裝完成後，從開始功能表開啟程式。
+
+```powershell
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+```
+
+### 設計與建置
+
+介面使用 Python 與 Tk，背景掃描透過事件佇列回報進度。`engine.py` 將檔案資訊寫入 SQLite，`ntfs.py` 提供 NTFS 快速掃描。`cleaners.py` 管理已知清理項目與方法，`verdict.py` 提供判斷原因。程式會依專案標記辨識開發產物，並比對 ComfyUI 工作流內的模型引用。
+
+如要自行建置，先準備 Windows 版 Python 3.12、PyInstaller 與 Inno Setup 6，再於專案根目錄執行以下指令。腳本會檢查八種語系、打包程式並將 ZIP 寫入 `release\`。偵測到 Inno Setup 編譯器時也會產生安裝程式。
+
+```powershell
+py -3.12 check_i18n.py
+.\build.ps1
+```
+
+### 清理判斷
 
 每個結果都會說清楚「這是什麼」，並用顏色標出能不能刪：
 
@@ -36,6 +134,16 @@ Windows 10／11 上給開發者和本機 AI 使用者用的磁碟清理工具。
 
 結果和設定存放在 `%LOCALAPPDATA%\TaroKit\DiskInspector`。
 
-## 參考
+發行檔內附 Python 執行環境授權，位置為 `_internal/licenses/python/LICENSE.txt`。
 
-[WinDirStat](https://github.com/windirstat/windirstat) · [WizTree](https://diskanalyzer.com/) · [Czkawka](https://github.com/qarmin/czkawka) · [BleachBit](https://github.com/bleachbit/bleachbit) · [npkill](https://github.com/voidcosmos/npkill) · [kondo](https://github.com/tbillington/kondo) · [huggingface-cli delete-cache](https://huggingface.co/docs/huggingface_hub/guides/manage-cache) · [ComfyUI extra_model_paths](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)
+### 設計啟發
+
+- 瀏覽磁碟空間分布 — [WinDirStat](https://github.com/windirstat/windirstat) · [WizTree](https://diskanalyzer.com/)
+- 找出重複檔案 — [Czkawka](https://github.com/qarmin/czkawka)
+- 檢視可清理項目 — [BleachBit](https://github.com/bleachbit/bleachbit)
+- 辨識專案的建置產物與相依套件資料夾 — [npkill](https://github.com/voidcosmos/npkill) · [kondo](https://github.com/tbillington/kondo)
+
+### 技術參考
+
+- [Hugging Face 快取管理文件](https://huggingface.co/docs/huggingface_hub/guides/manage-cache)
+- [ComfyUI 模型搜尋路徑設定範例](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)

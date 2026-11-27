@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from struct import unpack_from
 
 import cleaners
+from i18n import t
 
 
 FSCTL_GET_NTFS_VOLUME_DATA = 0x00090064
@@ -49,13 +50,13 @@ def api(kernel, name, result, *args):
 def volume_reader(root):
     kernel = ct.WinDLL('kernel32', use_last_error=True)
     get_type = api(kernel, 'GetDriveTypeW', wt.UINT, wt.LPCWSTR)
-    require(get_type(root) in (2, 3), 'MFT 快掃僅支援本機磁碟')
+    require(get_type(root) in (2, 3), t('ntfs.err.local_only'))
     fs = ct.create_unicode_buffer(32)
     get_volume = api(kernel, 'GetVolumeInformationW', wt.BOOL, wt.LPCWSTR, wt.LPWSTR, wt.DWORD,
                      ct.c_void_p, ct.c_void_p, ct.c_void_p, wt.LPWSTR, wt.DWORD)
     if not get_volume(root, None, 0, None, None, None, fs, len(fs)):
         raise ct.WinError(ct.get_last_error())
-    require(fs.value == 'NTFS', f'{fs.value} 使用一般掃描')
+    require(fs.value == 'NTFS', t('ntfs.err.non_ntfs', fs=fs.value))
     create = api(kernel, 'CreateFileW', wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD,
                  ct.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE)
     device = '\\\\.\\' + root[:2]
@@ -70,14 +71,14 @@ def volume_reader(root):
         buffer = ct.create_string_buffer(256)
         if not ioctl(handle, FSCTL_GET_NTFS_VOLUME_DATA, None, 0, buffer, len(buffer), ct.byref(counts), None):
             raise ct.WinError(ct.get_last_error())
-        require(counts.value >= 104 and unpack_from('<HH', buffer, 100) == (3, 1), '需要 NTFS 3.1')
+        require(counts.value >= 104 and unpack_from('<HH', buffer, 100) == (3, 1), t('ntfs.err.need_31'))
         clusters = unpack_from('<q', buffer, 16)[0]
         sector, cluster, record = unpack_from('<III', buffer, 40)
         length, location = unpack_from('<qq', buffer, 56)
         require(sector in (512, 1024, 2048, 4096) and cluster >= sector and cluster % sector == 0
                 and 512 <= record <= 65536 and record & (record - 1) == 0
                 and clusters > location > 0 and length % record == 0 and 16 <= length // record <= MAX_RECORDS,
-                '磁碟配置或 MFT 記錄數超出快掃支援範圍')
+                t('ntfs.err.out_of_range'))
         seek = api(kernel, 'SetFilePointerEx', wt.BOOL, wt.HANDLE, ct.c_longlong, ct.c_void_p, wt.DWORD)
         read = api(kernel, 'ReadFile', wt.BOOL, wt.HANDLE, ct.c_void_p, wt.DWORD, ct.POINTER(wt.DWORD), ct.c_void_p)
         alignment = max(4096, sector)
@@ -87,10 +88,10 @@ def volume_reader(root):
         def read_at(offset, size):
             padded = (size + sector - 1) // sector * sector
             require(0 <= offset and offset % sector == 0 and 0 < padded <= BLOCK
-                    and offset + padded <= clusters * cluster, 'MFT 讀取區間無效')
+                    and offset + padded <= clusters * cluster, t('ntfs.err.bad_range'))
             if not seek(handle, offset, None, 0) or not read(handle, address, padded, ct.byref(counts), None):
                 raise ct.WinError(ct.get_last_error())
-            require(counts.value == padded, 'MFT 讀取不完整')
+            require(counts.value == padded, t('ntfs.err.short_read'))
             return ct.string_at(address, size)
 
         yield read_at, sector, cluster, record, length, location, clusters
@@ -99,17 +100,17 @@ def volume_reader(root):
 
 
 def fixed_record(raw, sector):
-    require(raw[:4] == b'FILE', 'MFT 記錄標記無效')
+    require(raw[:4] == b'FILE', t('ntfs.err.bad_magic'))
     offset, count = unpack_from('<HH', raw, 4)
     require(count >= 2 and 8 <= offset and offset + 2 * count <= len(raw)
-            and len(raw) % (count - 1) == 0, 'MFT 更新序號陣列無效')
+            and len(raw) % (count - 1) == 0, t('ntfs.err.bad_usa'))
     stride = len(raw) // (count - 1)
-    require(stride in (512, sector), 'MFT 更新序號間距無效')
+    require(stride in (512, sector), t('ntfs.err.bad_stride'))
     fixed = bytearray(raw)
     sequence = raw[offset:offset + 2]
     for index in range(1, count):
         end = index * stride
-        require(raw[end - 2:end] == sequence, '磁碟活動造成 MFT 記錄不一致')
+        require(raw[end - 2:end] == sequence, t('ntfs.err.inconsistent'))
         start = offset + 2 * index
         fixed[end - 2:end] = raw[start:start + 2]
     return fixed
@@ -117,24 +118,24 @@ def fixed_record(raw, sector):
 
 def attributes(record):
     offset, _, used = unpack_from('<HHI', record, 20)
-    require(24 <= offset < used <= len(record), 'MFT 屬性邊界無效')
+    require(24 <= offset < used <= len(record), t('ntfs.err.bad_attr_bounds'))
     view = memoryview(record)
     while offset + 4 <= used:
         kind = unpack_from('<I', record, offset)[0]
         if kind == 0xffffffff:
             return
-        require(offset + 16 <= used, 'MFT 屬性標頭不完整')
+        require(offset + 16 <= used, t('ntfs.err.bad_attr_header'))
         length, form, name_len = unpack_from('<IBB', record, offset + 4)
         require(form <= 1 and length >= (64 if form else 24) and length % 8 == 0
-                and offset + length <= used, 'MFT 屬性長度無效')
+                and offset + length <= used, t('ntfs.err.bad_attr_len'))
         yield kind, form, name_len, view[offset:offset + length]
         offset += length
-    raise UnsupportedMft('找不到 MFT 屬性終點')
+    raise UnsupportedMft(t('ntfs.err.no_attr_end'))
 
 
 def resident(attribute):
     size, offset = unpack_from('<IH', attribute, 16)
-    require(24 <= offset <= len(attribute) and size <= len(attribute) - offset, 'MFT 屬性內容不完整')
+    require(24 <= offset <= len(attribute) and size <= len(attribute) - offset, t('ntfs.err.bad_resident'))
     return attribute[offset:offset + size]
 
 
@@ -142,28 +143,28 @@ def mft_runs(record, clusters, cluster_size, valid_length):
     for kind, form, named, attr in attributes(record):
         if kind != 0x80 or named:
             continue
-        require(form == 1 and unpack_from('<H', attr, 12)[0] == 0, '$MFT 資料區格式不支援')
+        require(form == 1 and unpack_from('<H', attr, 12)[0] == 0, t('ntfs.err.bad_data_form'))
         first, last, cursor = unpack_from('<QQH', attr, 16)
-        require(first == 0 and 64 <= cursor < len(attr), '$MFT 資料區起點無效')
+        require(first == 0 and 64 <= cursor < len(attr), t('ntfs.err.bad_data_start'))
         lcn = covered = 0
         extents = []
         while cursor < len(attr) and attr[cursor]:
             header = attr[cursor]
             cursor += 1
             width, delta = header & 15, header >> 4
-            require(0 < width <= 8 and 0 < delta <= 8 and cursor + width + delta <= len(attr), '$MFT 資料區配置無效')
+            require(0 < width <= 8 and 0 < delta <= 8 and cursor + width + delta <= len(attr), t('ntfs.err.bad_data_layout'))
             count = int.from_bytes(attr[cursor:cursor + width], 'little')
             cursor += width
             lcn += int.from_bytes(attr[cursor:cursor + delta], 'little', signed=True)
             cursor += delta
             require(count > 0 and 0 < lcn and lcn + count <= clusters and covered + count <= last + 1,
-                    '$MFT 資料區超出磁碟邊界')
+                    t('ntfs.err.data_oob'))
             extents.append((lcn * cluster_size, count * cluster_size))
             covered += count
         require(cursor < len(attr) and covered == last + 1 and covered * cluster_size >= valid_length,
-                '$MFT 需額外的延伸配置記錄')
+                t('ntfs.err.need_extents'))
         return extents
-    raise UnsupportedMft('找不到 $MFT 的資料區')
+    raise UnsupportedMft(t('ntfs.err.no_data'))
 
 
 def filetime(value):
@@ -188,20 +189,20 @@ def parse_record(raw, sector, number):
         return None, 0
     fixed = fixed_record(raw, sector)
     sequence = unpack_from('<H', fixed, 16)[0]
-    require(sequence != 0, 'MFT 記錄缺少序號')
+    require(sequence != 0, t('ntfs.err.no_seq'))
     base = unpack_from('<Q', fixed, 32)[0]
     record = Record(number | (sequence << 48), bool(fixed[22] & 2), [], None, None, False, False)
     for kind, form, named, attr in attributes(fixed):
         if kind == 0x10 and not form:
             value = resident(attr)
-            require(len(value) >= 36, 'MFT 時間戳不完整')
+            require(len(value) >= 36, t('ntfs.err.bad_times'))
             creation, modified = unpack_from('<QQ', value)
             record.times = (filetime(creation), filetime(modified), unpack_from('<I', value, 32)[0])
         elif kind == 0x20:
             record.split = True
         elif kind == 0x30 and not form:
             value = resident(attr)
-            require(len(value) >= 66 and 66 + value[64] * 2 <= len(value) and value[65] <= 3, 'MFT 檔名不完整')
+            require(len(value) >= 66 and 66 + value[64] * 2 <= len(value) and value[65] <= 3, t('ntfs.err.bad_name'))
             name = value[66:66 + value[64] * 2].tobytes().decode('utf-16-le', errors='surrogatepass')
             record.names.append((unpack_from('<Q', value)[0], value[65], name))
         elif kind == 0x80 and not named:
@@ -209,7 +210,7 @@ def parse_record(raw, sector, number):
                 record.size = len(resident(attr))
             elif unpack_from('<Q', attr, 16)[0] == 0:
                 record.size = unpack_from('<q', attr, 48)[0]
-                require(record.size >= 0, 'MFT 檔案大小無效')
+                require(record.size >= 0, t('ntfs.err.bad_size'))
         elif kind == 0xC0:
             record.reparse = True
             if not form:
@@ -266,7 +267,7 @@ def build_index(root, reader, cancel, progress):
     runs = mft_runs(first, clusters, cluster, length)
     ordered = sorted(runs)
     require(runs[0][0] == location * cluster and all(a + count <= b for (a, count), (b, _) in zip(ordered, ordered[1:])),
-            '$MFT 資料區重疊或起點不一致')
+            t('ntfs.err.overlap'))
     children = defaultdict(list)
     split = {}
     extensions = defaultdict(list)
@@ -279,7 +280,7 @@ def build_index(root, reader, cancel, progress):
         if not names:
             return
         require(record.times is not None and (not record.directory or len({(p, n) for p, _, n in names}) == 1),
-                'MFT 檔案缺少時間戳或資料夾有多個路徑')
+                t('ntfs.err.missing_times'))
         created, modified, attrs = record.times
         attrs |= REPARSE if record.reparse else 0
         # Files with no default data stream (for example, ADS-only files) have size zero.
@@ -289,7 +290,7 @@ def build_index(root, reader, cancel, progress):
             if parent & REF_MASK < 16 and parent & REF_MASK != ROOT_RECORD:
                 continue
             require(bool(name) and not name.endswith(('.', ' ')) and not INVALID_NAME.search(name)
-                    and not RESERVED_NAME.fullmatch(name.split('.', 1)[0].rstrip()), 'MFT 含無法安全顯示的檔名')
+                    and not RESERVED_NAME.fullmatch(name.split('.', 1)[0].rstrip()), t('ntfs.err.unsafe_name'))
             children[parent].append((record.reference, name, meta))
 
     processed = 0
@@ -307,7 +308,7 @@ def build_index(root, reader, cancel, progress):
                     record, base = parse_record(data[start:start + size], sector, number)
                     if record is not None:
                         if number == ROOT_RECORD:
-                            require(record.directory and not base, '找不到 NTFS 根目錄記錄')
+                            require(record.directory and not base, t('ntfs.err.no_root'))
                             root_ref = record.reference
                         elif base:
                             if base & REF_MASK >= 16:
@@ -324,7 +325,7 @@ def build_index(root, reader, cancel, progress):
             progress(number, length // size)
         if processed >= length:
             break
-    require(root_ref is not None and processed == length and not tail, '$MFT 掃描不完整')
+    require(root_ref is not None and processed == length and not tail, t('ntfs.err.incomplete'))
     for reference, record in split.items():
         if cancel.is_set():
             return None
@@ -338,9 +339,9 @@ def build_index(root, reader, cancel, progress):
             record.tag = record.tag or extra.tag
         add(record)
     # Stale extension records can be observed during volume changes; the directory walk is safer then.
-    require(not extensions, 'MFT 延伸記錄與主記錄不一致')
+    require(not extensions, t('ntfs.err.ext_mismatch'))
     for entries in children.values():
-        require(len(entries) == len({name for _, name, _ in entries}), 'MFT 路徑重複，磁碟可能正在變更')
+        require(len(entries) == len({name for _, name, _ in entries}), t('ntfs.err.dup_path'))
     return Index(root, root_ref, children)
 
 

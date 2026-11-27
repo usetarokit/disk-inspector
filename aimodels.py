@@ -16,8 +16,9 @@ from pathlib import Path
 
 import comfy
 from cleaners import NO_WINDOW, unsafe
+from i18n import t
 from projects import folder_size
-from verdict import COMFY_CATEGORIES
+from verdict import comfy_category_label
 
 MODEL_EXT = {'.safetensors', '.sft', '.ckpt', '.pt', '.pth', '.gguf', '.onnx', '.bin', '.ggml'}
 MIN_FILE = 10 * 1024 ** 2
@@ -97,9 +98,10 @@ def huggingface(cancel, emit):
             size, files = folder_size(entry.path, cancel)
             if not size:
                 continue
-            emit(Model('Hugging Face', repo.replace('--', '/'), {'models': '模型', 'datasets': '資料集', 'spaces': 'Space'}[kind],
+            cat_map = {'models': t('ai.cat_model'), 'datasets': t('ai.cat_dataset'), 'spaces': t('ai.cat_space')}
+            emit(Model('Hugging Face', repo.replace('--', '/'), cat_map[kind],
                        size, newest(os.path.join(entry.path, 'snapshots')) or newest(entry.path), entry.path,
-                       note='Hugging Face 下載快取。刪除後，程式下次載入這個模型時會重新下載。'))
+                       note=t('ai.note_hf')))
 
 
 def ollama_roots(drives):
@@ -133,7 +135,7 @@ def ollama(drives, cancel, emit):
                 label = name if namespace == 'library' and registry == 'registry.ollama.ai' else (
                     f'{namespace}/{name}' if registry == 'registry.ollama.ai' else f'{registry}/{namespace}/{name}')
                 emit(Model('Ollama', f'{label}:{tag}', 'LLM', size, mtime, path, remove='ollama',
-                           note=f'用 ollama rm {label}:{tag} 移除；和其他標籤共用的資料會保留。模型資料夾：{root}',
+                           note=t('ai.note_ollama', tag=f'{label}:{tag}', root=root),
                            extra={'tag': f'{label}:{tag}'}))
 
 
@@ -168,7 +170,7 @@ def lmstudio(cancel, emit):
                 size, files = folder_size(model.path, cancel)
                 if size:
                     emit(Model('LM Studio', f'{publisher.name}/{model.name}', 'LLM', size, newest(model.path), model.path,
-                               note='LM Studio 下載的模型。也可以在 LM Studio 的 My Models 刪除。'))
+                               note=t('ai.note_lmstudio')))
 
 
 def model_files(root, cancel):
@@ -198,9 +200,9 @@ def image_models(roots, cancel, emit):
         for path, meta in model_files(root, cancel):
             relative = Path(os.path.relpath(path, root)).parts
             folder = relative[0].lower() if len(relative) > 1 else ''
-            category = COMFY_CATEGORIES.get(folder, relative[0] if len(relative) > 1 else '模型')
-            emit(Model('ComfyUI／SD', Path(path).name, category, meta.st_size, meta.st_mtime, path,
-                       note=f'模型資料夾：{root}。可到「ComfyUI 模型」頁核對有沒有工作流在用。'))
+            category = comfy_category_label(folder) or (relative[0] if len(relative) > 1 else t('ai.cat_model'))
+            emit(Model('ComfyUI / SD', Path(path).name, category, meta.st_size, meta.st_mtime, path,
+                       note=t('ai.note_comfy', root=root)))
 
 
 def torch_hub(cancel, emit):
@@ -218,8 +220,8 @@ def torch_hub(cancel, emit):
         except OSError:
             continue
         if stat.S_ISREG(meta.st_mode) and meta.st_size >= MIN_FILE:
-            emit(Model('PyTorch Hub', entry.name, '預訓練權重', meta.st_size, meta.st_mtime, entry.path,
-                       note='torchvision／timm 等自動下載的權重，刪除後會重新下載。'))
+            emit(Model('PyTorch Hub', entry.name, t('ai.cat_pretrained'), meta.st_size, meta.st_mtime, entry.path,
+                       note=t('ai.note_torch')))
 
 
 def find(drives, cancel, emit, progress, image_roots=None):
@@ -232,13 +234,13 @@ def find(drives, cancel, emit, progress, image_roots=None):
     steps = (('Hugging Face', lambda: huggingface(cancel, keep)),
              ('Ollama', lambda: ollama(drives, cancel, keep)),
              ('LM Studio', lambda: lmstudio(cancel, keep)),
-             ('ComfyUI／Stable Diffusion', lambda: image_models(
+             ('ComfyUI / Stable Diffusion', lambda: image_models(
                  image_roots if image_roots is not None else comfy.discover(drives)[0], cancel, keep)),
              ('PyTorch Hub', lambda: torch_hub(cancel, keep)))
     for label, step in steps:
         if cancel.is_set():
             break
-        progress(f'正在尋找 {label} 模型…')
+        progress(t('ai.searching', label=label))
         step()
     groups = defaultdict(list)
     for model in found:
@@ -256,8 +258,8 @@ def find(drives, cancel, emit, progress, image_roots=None):
 def remove_ollama(model):
     tool = shutil.which('ollama')
     if not tool:
-        raise OSError('找不到 ollama 指令，請在 Ollama 內移除')
+        raise OSError(t('ai.err_no_ollama'))
     done = subprocess.run([tool, 'rm', model.extra['tag']], capture_output=True, text=True, timeout=300,
                           creationflags=NO_WINDOW, errors='replace')
     if done.returncode:
-        raise OSError((done.stderr or done.stdout).strip() or f'ollama rm 結束代碼 {done.returncode}')
+        raise OSError((done.stderr or done.stdout).strip() or t('ai.err_ollama_code', code=done.returncode))

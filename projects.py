@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cleaners import extended, plain_path, unsafe
+from i18n import t
 
 DAY = 86400
 SKIP = {'.git', '.hg', '.svn', '$recycle.bin', 'system volume information', 'windows', 'program files',
@@ -44,14 +45,14 @@ def auto_roots(drives):
         roots += [path for name, path in names.items() if name in CODE_FOLDERS]
     return outermost(roots)
 ALWAYS = {
-    '__pycache__': ('Python', 'Python 位元組碼'),
-    '.pytest_cache': ('Python', 'pytest 快取'),
-    '.mypy_cache': ('Python', 'mypy 快取'),
-    '.ruff_cache': ('Python', 'Ruff 快取'),
-    '.tox': ('Python', 'tox 環境'),
-    '.nox': ('Python', 'nox 環境'),
-    '.hypothesis': ('Python', 'Hypothesis 資料'),
-    '.ipynb_checkpoints': ('Jupyter', '筆記本自動備份'),
+    '__pycache__': ('Python', 'projects.label.pycache'),
+    '.pytest_cache': ('Python', 'projects.label.pytest'),
+    '.mypy_cache': ('Python', 'projects.label.mypy'),
+    '.ruff_cache': ('Python', 'projects.label.ruff'),
+    '.tox': ('Python', 'projects.label.tox'),
+    '.nox': ('Python', 'projects.label.nox'),
+    '.hypothesis': ('Python', 'projects.label.hypothesis'),
+    '.ipynb_checkpoints': ('Jupyter', 'projects.label.ipynb'),
 }
 
 
@@ -76,45 +77,45 @@ def match(name, folder, names):
     """Return (stack, label, rebuild command, heavy) or None for a child folder."""
     lower = name.lower()
     if lower in ALWAYS:
-        stack, label = ALWAYS[lower]
-        return stack, label, '自動重新產生', False
+        stack, label_key = ALWAYS[lower]
+        return stack, t(label_key), t('projects.rebuild.auto'), False
     if 'package.json' in names:
         if lower == 'node_modules':
-            return 'Node.js', '依賴套件', 'npm install / pnpm install', True
-        frameworks = {'.next': 'Next.js 建置', '.nuxt': 'Nuxt 建置', '.svelte-kit': 'SvelteKit 建置',
-                      '.turbo': 'Turborepo 快取', '.parcel-cache': 'Parcel 快取', '.angular': 'Angular 快取',
-                      '.docusaurus': 'Docusaurus 建置', '.expo': 'Expo 快取', '.vercel': 'Vercel 輸出'}
+            return 'Node.js', t('projects.label.node_modules'), 'npm install / pnpm install', True
+        frameworks = {'.next': 'projects.label.next', '.nuxt': 'projects.label.nuxt', '.svelte-kit': 'projects.label.svelte',
+                      '.turbo': 'projects.label.turbo', '.parcel-cache': 'projects.label.parcel', '.angular': 'projects.label.angular',
+                      '.docusaurus': 'projects.label.docusaurus', '.expo': 'projects.label.expo', '.vercel': 'projects.label.vercel'}
         if lower in frameworks:
-            return 'Node.js', frameworks[lower], 'npm run build / dev', False
+            return 'Node.js', t(frameworks[lower]), 'npm run build / dev', False
     if lower == 'target' and 'cargo.toml' in names:
-        return 'Rust', 'Cargo 建置輸出', 'cargo build', False
+        return 'Rust', t('projects.label.cargo'), 'cargo build', False
     if lower == 'target' and 'pom.xml' in names:
-        return 'Java', 'Maven 建置輸出', 'mvn package', False
+        return 'Java', t('projects.label.maven'), 'mvn package', False
     if lower in ('bin', 'obj') and has_ext(names, '.csproj', '.fsproj', '.vbproj'):
-        return '.NET', f'{name} 建置輸出', 'dotnet build', False
+        return '.NET', t('projects.label.named_build', name=name), 'dotnet build', False
     if lower == '.vs' and has_ext(names, '.sln', '.slnx'):
-        return 'Visual Studio', 'IntelliSense 與使用者狀態', '開啟方案時重建', False
+        return 'Visual Studio', t('projects.label.vs'), t('projects.rebuild.vs_open'), False
     if lower in ('x64', 'x86', 'arm64', 'debug', 'release') and has_ext(names, '.vcxproj', '.sln'):
-        return 'C++', f'{name} 建置輸出', 'MSBuild 重新建置', False
+        return 'C++', t('projects.label.named_build', name=name), t('projects.rebuild.msbuild'), False
     if lower in ('.venv', 'venv', 'env', '.env') and os.path.isfile(os.path.join(folder, name, 'pyvenv.cfg')):
-        return 'Python', '虛擬環境', 'pip install -r / uv sync', True
+        return 'Python', t('projects.label.venv'), 'pip install -r / uv sync', True
     if lower.startswith('cmake-build-') and 'cmakelists.txt' in names:
-        return 'C++', 'CLion CMake 建置', '重新設定 CMake', False
+        return 'C++', t('projects.label.clion_cmake'), t('projects.rebuild.cmake'), False
     if lower == 'build':
         if 'cmakelists.txt' in names and os.path.isfile(os.path.join(folder, name, 'CMakeCache.txt')):
-            return 'C++', 'CMake 建置', '重新設定 CMake', False
+            return 'C++', t('projects.label.cmake'), t('projects.rebuild.cmake'), False
         if {'build.gradle', 'build.gradle.kts'} & names:
-            return 'Gradle', 'Gradle 建置輸出', 'gradle build', False
+            return 'Gradle', t('projects.label.gradle_build'), 'gradle build', False
         if 'pubspec.yaml' in names:
-            return 'Flutter', 'Flutter 建置輸出', 'flutter build', False
+            return 'Flutter', t('projects.label.flutter_build'), 'flutter build', False
     if lower == '.gradle' and {'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'} & names:
-        return 'Gradle', '專案 Gradle 快取', 'gradle build', False
+        return 'Gradle', t('projects.label.gradle_cache'), 'gradle build', False
     if lower == '.dart_tool' and 'pubspec.yaml' in names:
-        return 'Flutter', 'Dart 工具快取', 'flutter pub get', False
+        return 'Flutter', t('projects.label.dart_tool'), 'flutter pub get', False
     if lower == '.terraform' and has_ext(names, '.tf'):
-        return 'Terraform', 'Provider 與模組', 'terraform init', True
+        return 'Terraform', t('projects.label.terraform'), 'terraform init', True
     if lower == 'vendor' and 'composer.json' in names and 'go.mod' not in names:
-        return 'PHP', 'Composer 依賴', 'composer install', True
+        return 'PHP', t('projects.label.composer'), 'composer install', True
     return None
 
 
@@ -203,7 +204,7 @@ def still_artifact(path):
 def delete(path, errors):
     """Permanently delete a verified artifact folder. Links inside are removed, never followed."""
     if not still_artifact(path):
-        errors.append(f'{path} · 已不符合建置產物條件，未刪除')
+        errors.append(t('projects.err_not_artifact', path=path))
         return False
 
     def retry(function, target, _):

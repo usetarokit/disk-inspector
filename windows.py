@@ -6,6 +6,27 @@ import subprocess
 import uuid
 from ctypes import wintypes as wt
 
+from i18n import t
+
+
+def ui_language():
+    """Return the user's Windows UI display language as a BCP-47 tag (e.g. 'zh-TW', 'en-US')."""
+    try:
+        kernel = ct.windll.kernel32
+        lang_id = kernel.GetUserDefaultUILanguage()
+        buffer = ct.create_unicode_buffer(85)
+        if kernel.LCIDToLocaleName(wt.DWORD(lang_id), buffer, len(buffer), 0) > 0 and buffer.value:
+            return buffer.value
+    except (AttributeError, OSError):
+        pass
+    try:
+        buffer = ct.create_unicode_buffer(85)
+        if ct.windll.kernel32.GetUserDefaultLocaleName(buffer, len(buffer)) > 0 and buffer.value:
+            return buffer.value
+    except (AttributeError, OSError):
+        pass
+    return None
+
 
 def enable_dpi_awareness():
     """Keep Tk 8.6 at one native DPI throughout the process."""
@@ -60,7 +81,7 @@ def download_folders():
     """(folder, source) for Windows Downloads and any custom browser download folder."""
     import json
     import re
-    found = [(downloads_folder(), 'Windows 下載')]
+    found = [(downloads_folder(), t('windows.downloads_label'))]
     local = os.environ.get('LOCALAPPDATA', '')
     roaming = os.environ.get('APPDATA', '')
     chromium = (('Google', 'Chrome'), ('Microsoft', 'Edge'), ('BraveSoftware', 'Brave-Browser'), ('Vivaldi',))
@@ -120,7 +141,7 @@ def guid(value):
 
 def check(code):
     if code < 0:
-        raise OSError(f'Windows Shell 錯誤 0x{code & 0xffffffff:08X}')
+        raise OSError(t('windows.shell_error', code=code & 0xffffffff))
 
 
 def on_disk(path):
@@ -160,7 +181,7 @@ def recycle(path, hwnd):
         aborted = wt.BOOL()
         check(method(operation, 22, ct.POINTER(wt.BOOL))(operation, ct.byref(aborted)))
         if aborted.value or os.path.lexists(path):
-            raise OSError('資源回收筒作業已取消，或 Windows 無法移動此檔案')
+            raise OSError(t('windows.recycle_cancelled'))
     finally:
         for pointer in (item, operation):
             if pointer:
