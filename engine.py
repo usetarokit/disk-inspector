@@ -1,14 +1,23 @@
 """Local filesystem inventory and content comparison."""
 
+import ctypes as ct
 import hashlib
 import os
+import queue
 import sqlite3
 import stat
+import threading
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
+from ctypes import wintypes as wt
 from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
+
+try:
+    from blake3 import blake3 as _blake3
+except ImportError:
+    _blake3 = None
 
 import cleaners
 import ntfs
@@ -21,9 +30,10 @@ REPARSE = 0x400
 OFFLINE_OR_RECALL = 0x1000 | 0x40000 | 0x400000
 SAMPLE = 256 * 1024
 BLOCK = 4 * 1024 * 1024
-SCHEMA = """
+SCHEMA_VERSION = 3
+TABLES_SCHEMA = """
 CREATE TABLE files (
-    id INTEGER PRIMARY KEY, path TEXT UNIQUE, folder TEXT, name TEXT, ext TEXT,
+    id INTEGER PRIMARY KEY, path TEXT, folder TEXT, name TEXT, ext TEXT,
     kind TEXT, what TEXT, advice TEXT, reason TEXT, size INTEGER, mtime INTEGER, ctime INTEGER
 );
 CREATE TABLE folders (path TEXT PRIMARY KEY, parent TEXT, size INTEGER, count INTEGER);
@@ -31,11 +41,15 @@ CREATE TABLE issues (id INTEGER PRIMARY KEY, path TEXT, reason TEXT);
 CREATE TABLE duplicates (id INTEGER PRIMARY KEY, digest TEXT, reclaim INTEGER, links INTEGER);
 CREATE TABLE growth (id INTEGER PRIMARY KEY, previous INTEGER, delta INTEGER, change TEXT);
 CREATE TABLE plan (rank INTEGER PRIMARY KEY, id INTEGER UNIQUE, estimate INTEGER, action TEXT, keep TEXT);
-CREATE INDEX files_size ON files(size DESC);
-CREATE INDEX files_advice ON files(advice);
-CREATE INDEX folders_parent ON folders(parent, size DESC);
-CREATE INDEX duplicates_digest ON duplicates(digest);
 """
+INDEXES_SCHEMA = """
+CREATE UNIQUE INDEX IF NOT EXISTS files_path ON files(path);
+CREATE INDEX IF NOT EXISTS files_size ON files(size DESC);
+CREATE INDEX IF NOT EXISTS files_advice ON files(advice);
+CREATE INDEX IF NOT EXISTS folders_parent ON folders(parent, size DESC);
+CREATE INDEX IF NOT EXISTS duplicates_digest ON duplicates(digest);
+"""
+SCHEMA = TABLES_SCHEMA + INDEXES_SCHEMA
 
 RECYCLABLE = (verdict.GREEN, verdict.AMBER, '可刪除', '看情況')
 normal = verdict.normal
@@ -62,8 +76,8 @@ def within(path, root):
 class Policy(verdict.Judge):
     """Scan-time classifier: what a file is and whether it can be deleted."""
 
-    def classify(self, path, meta, folder=None, name=None, ext=None):
-        kind, what, advice, reason = self.judge(path, meta, folder, name, ext)
+    def classify(self, path, meta, folder=None, name=None, ext=None, *, lower=None, info=None):
+        kind, what, advice, reason = self.judge(path, meta, folder, name, ext, lower=lower, info=info)
         return kind, advice, reason, what
 
 
@@ -116,20 +130,259 @@ class Frame:
     path: str
     parent: str | None
     entries: object
+    info: dict
     size: int = 0
     count: int = 0
 
 
+class _StoragePropertyQuery(ct.Structure):
+    _fields_ = [
+        ('PropertyId', wt.DWORD),
+        ('QueryType', wt.DWORD),
+        ('AdditionalParameters', ct.c_byte * 1),
+    ]
+
+
+class _DeviceSeekPenaltyDescriptor(ct.Structure):
+    _fields_ = [
+        ('Version', wt.DWORD),
+        ('Size', wt.DWORD),
+        ('IncursSeekPenalty', wt.BOOLEAN),
+    ]
+
+
+class _DiskExtent(ct.Structure):
+    _fields_ = [
+        ('DiskNumber', wt.DWORD),
+        ('StartingOffset', ct.c_longlong),
+        ('ExtentLength', ct.c_longlong),
+    ]
+
+
+class _VolumeDiskExtents(ct.Structure):
+    _fields_ = [
+        ('NumberOfDiskExtents', wt.DWORD),
+        ('Extents', _DiskExtent * 1),
+    ]
+
+
+def _query_seek_penalty(handle, device_io_control) -> bool | None:
+    """Query StorageDeviceSeekPenaltyProperty on an open volume or disk handle."""
+    query = _StoragePropertyQuery(7, 0)
+    desc = _DeviceSeekPenaltyDescriptor()
+    returned = wt.DWORD()
+    ok = device_io_control(
+        handle,
+        0x002D1400,
+        ct.byref(query),
+        ct.sizeof(query),
+        ct.byref(desc),
+        ct.sizeof(desc),
+        ct.byref(returned),
+        None,
+    )
+    if ok and returned.value >= ct.sizeof(_DeviceSeekPenaltyDescriptor):
+        return bool(desc.IncursSeekPenalty)
+    return None
+
+
+def detect_storage_kind(path: str) -> str:
+    """Detect whether path resides on an SSD, HDD, removable, network, or optical drive."""
+    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    if drive.startswith('\\\\'):
+        return 'network'
+    if os.name != 'nt' or not (len(drive) == 2 and drive[1] == ':' and drive[0].isalpha()):
+        return 'unknown'
+
+    try:
+        kernel = ct.WinDLL('kernel32', use_last_error=True)
+        get_drive_type = kernel.GetDriveTypeW
+        get_drive_type.restype = wt.UINT
+        get_drive_type.argtypes = [wt.LPCWSTR]
+
+        drive_type = get_drive_type(drive + '\\')
+        if drive_type == 4:
+            return 'network'
+        if drive_type == 5:
+            return 'optical'
+        if drive_type == 6:
+            return 'ssd'
+        if drive_type not in (2, 3):
+            return 'unknown'
+
+        create_file = kernel.CreateFileW
+        create_file.restype = wt.HANDLE
+        create_file.argtypes = [
+            wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE,
+        ]
+        device_io_control = kernel.DeviceIoControl
+        device_io_control.restype = wt.BOOL
+        device_io_control.argtypes = [
+            wt.HANDLE, wt.DWORD, ct.c_void_p, wt.DWORD,
+            ct.c_void_p, wt.DWORD, ct.POINTER(wt.DWORD), ct.c_void_p,
+        ]
+        close_handle = kernel.CloseHandle
+        close_handle.restype = wt.BOOL
+        close_handle.argtypes = [wt.HANDLE]
+
+        bad_handle = ct.c_void_p(-1).value
+        seek_penalty = None
+        handle = create_file(f'\\\\.\\{drive}', 0, 7, None, 3, 0, None)
+        if handle not in (None, bad_handle):
+            try:
+                seek_penalty = _query_seek_penalty(handle, device_io_control)
+                if seek_penalty is None:
+                    extents = _VolumeDiskExtents()
+                    returned = wt.DWORD()
+                    if (
+                        device_io_control(
+                            handle,
+                            0x00560000,
+                            None,
+                            0,
+                            ct.byref(extents),
+                            ct.sizeof(extents),
+                            ct.byref(returned),
+                            None,
+                        )
+                        and extents.NumberOfDiskExtents >= 1
+                    ):
+                        phys_path = f'\\\\.\\PhysicalDrive{extents.Extents[0].DiskNumber}'
+                        phys_handle = create_file(phys_path, 0, 7, None, 3, 0, None)
+                        if phys_handle not in (None, bad_handle):
+                            try:
+                                seek_penalty = _query_seek_penalty(phys_handle, device_io_control)
+                            finally:
+                                close_handle(phys_handle)
+            finally:
+                close_handle(handle)
+
+        if seek_penalty is True:
+            return 'hdd'
+        if seek_penalty is False:
+            return 'ssd' if drive_type == 3 else 'removable'
+        return 'removable' if drive_type == 2 else 'unknown'
+    except (OSError, AttributeError, ValueError):
+        return 'unknown'
+
+
+def scan_worker_count(path: str, storage_kind: str | None = None) -> int:
+    """Return optimal directory-walk worker thread count for the target storage kind."""
+    cpu = os.cpu_count() or 4
+    kind = storage_kind or detect_storage_kind(path)
+    counts = {
+        'ssd': min(12, max(4, cpu)),
+        'hdd': 2,
+        'optical': 1,
+        'network': 4,
+        'removable': min(6, max(4, cpu)),
+    }
+    return counts.get(kind, min(8, max(4, cpu)))
+
+
+def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed_msg, on_batch):
+    """Traverse a directory tree in parallel using os.scandir and stream batches to on_batch."""
+    work = deque([(root, None)])
+    active = 0
+    cond = threading.Condition()
+    results_queue = queue.Queue(maxsize=256)
+    n_workers = scan_worker_count(root)
+
+    def worker():
+        nonlocal active
+        while not cancel.is_set():
+            with cond:
+                while not work and active > 0 and not cancel.is_set():
+                    cond.wait(timeout=0.05)
+                if cancel.is_set() or not work:
+                    break
+                dir_path, parent_path = work.pop()
+                active += 1
+            dir_size = 0
+            dir_count = 0
+            file_batch = []
+            issues_batch = []
+            subdirs = []
+            try:
+                info = policy.folder(dir_path)
+                with os.scandir(dir_path) as it:
+                    for entry in it:
+                        if cancel.is_set():
+                            break
+                        lower_name = entry.name.lower()
+                        if lower_name in {'$recycle.bin', 'system volume information'}:
+                            issues_batch.append((entry.path, win_managed_msg))
+                            continue
+                        if lower_name in excluded_names and normal(entry.path) in exclusions:
+                            continue
+                        try:
+                            meta = entry.stat(follow_symlinks=False)
+                            if unsafe_attributes(meta) or entry.is_symlink():
+                                issues_batch.append((entry.path, link_reason(entry.path, meta)))
+                            elif stat.S_ISDIR(meta.st_mode):
+                                subdirs.append((entry.path, dir_path))
+                            elif stat.S_ISREG(meta.st_mode):
+                                ext = os.path.splitext(lower_name)[1]
+                                kind, advice, reason, what = policy.classify(
+                                    entry.path, meta, dir_path, entry.name, ext, lower=lower_name, info=info
+                                )
+                                sz = meta.st_size
+                                file_batch.append((
+                                    entry.path, dir_path, entry.name, ext, kind, advice, reason, what,
+                                    sz, meta.st_mtime_ns, getattr(meta, 'st_birthtime_ns', meta.st_ctime_ns),
+                                ))
+                                dir_size += sz
+                                dir_count += 1
+                        except OSError as error:
+                            issues_batch.append((entry.path, error))
+            except OSError as error:
+                issues_batch.append((dir_path, error))
+            with cond:
+                if subdirs and not cancel.is_set():
+                    work.extend(subdirs)
+                active -= 1
+                cond.notify_all()
+            item = (dir_path, parent_path, dir_size, dir_count, file_batch, issues_batch)
+            while not cancel.is_set():
+                try:
+                    results_queue.put(item, timeout=0.05)
+                    break
+                except queue.Full:
+                    pass
+
+    def run_workers():
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(n_workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        results_queue.put(None)
+
+    threading.Thread(target=run_workers, daemon=True).start()
+    while True:
+        item = results_queue.get()
+        if item is None:
+            break
+        if cancel.is_set():
+            continue
+        on_batch(*item)
+
+
 def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast=False, stage=None):
-    if live:
-        connection.execute('PRAGMA journal_mode=WAL')
-        connection.execute('PRAGMA synchronous=NORMAL')
-    connection.executescript(SCHEMA)
+    connection.execute('PRAGMA journal_mode=WAL')
+    connection.execute('PRAGMA synchronous=OFF')
+    connection.execute('PRAGMA temp_store=MEMORY')
+    connection.execute('PRAGMA cache_size=-65536')
+    connection.executescript(TABLES_SCHEMA)
+    connection.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
     policy = Policy()
     exclusions = {normal(path) for path in exclusions}
     excluded_names = {os.path.basename(path) for path in exclusions}
+    win_managed_msg = t('engine.skip.windows_managed')
     files = []
-    folders = []
+    issues = []
+    folder_parent = {}
+    folder_direct = {}
     count = total = skipped = 0
     next_update = 0
 
@@ -137,30 +390,34 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
         nonlocal skipped
         skipped += 1
         if skipped <= 200:
-            connection.execute('INSERT INTO issues(path, reason) VALUES (?, ?)', (path, str(reason)))
+            issues.append((path, str(reason)))
 
-    upsert_folder = '''INSERT INTO folders VALUES (?,?,?,?) ON CONFLICT(path) DO UPDATE
-                       SET size=excluded.size, count=excluded.count'''
+    def flush_files():
+        if files:
+            connection.executemany(
+                'INSERT INTO files(path, folder, name, ext, kind, advice, reason, what, size, mtime, ctime) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                files,
+            )
+            files.clear()
 
-    def flush():
-        connection.executemany('INSERT INTO files(path, folder, name, ext, kind, advice, reason, what, size, mtime, ctime) '
-                               'VALUES (?,?,?,?,?,?,?,?,?,?,?)', files)
-        connection.executemany(upsert_folder, folders)
-        files.clear()
-        folders.clear()
-
-    def publish(stack):
-        if live:
-            flush()
-            size = entries = 0
-            active = []
-            for frame in reversed(stack):
-                size += frame.size
-                entries += frame.count
-                active.append((frame.path, frame.parent, size, entries))
-            connection.executemany(upsert_folder, active)
-            connection.commit()
-        progress(count, total, skipped, stack[-1].path)
+    def on_batch(dir_path, parent_path, dir_size, dir_count, file_batch, issues_batch):
+        nonlocal count, total, next_update
+        folder_parent[dir_path] = parent_path
+        folder_direct[dir_path] = (dir_size, dir_count)
+        if file_batch:
+            files.extend(file_batch)
+            count += dir_count
+            total += dir_size
+        if issues_batch:
+            for ipath, ireason in issues_batch:
+                issue(ipath, ireason)
+        if len(files) >= 16384:
+            flush_files()
+        now = time.monotonic()
+        if now >= next_update:
+            progress(count, total, skipped, dir_path)
+            next_update = now + 0.2
 
     # Eliminate overlapping roots before walking them.
     normalized = sorted({normal(path): os.path.abspath(path) for path in roots}.items(),
@@ -210,8 +467,13 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
             method = t('engine.method.mft_ntfs_only')
         if stage:
             stage(root, method, True)
+
+        if scandir is os.scandir:
+            _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed_msg, on_batch)
+            continue
+
         try:
-            stack = [Frame(root, None, scandir(root))]
+            stack = [Frame(root, None, scandir(root), policy.folder(root))]
         except OSError as error:
             issue(root, error)
             continue
@@ -220,8 +482,8 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                 frame = stack[-1]
                 now = time.monotonic()
                 if now >= next_update:
-                    publish(stack)
-                    next_update = now + (0.5 if live else 0.25)
+                    progress(count, total, skipped, frame.path)
+                    next_update = now + 0.2
                 try:
                     entry = next(frame.entries, None)
                 except OSError as error:
@@ -230,16 +492,12 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                 if entry is None:
                     frame.entries.close()
                     stack.pop()
-                    folders.append((frame.path, frame.parent, frame.size, frame.count))
-                    if stack:
-                        stack[-1].size += frame.size
-                        stack[-1].count += frame.count
-                    if len(folders) >= 2048:
-                        flush()
+                    folder_parent[frame.path] = frame.parent
+                    folder_direct[frame.path] = (frame.size, frame.count)
                     continue
                 lower_name = entry.name.lower()
                 if lower_name in {'$recycle.bin', 'system volume information'}:
-                    issue(entry.path, t('engine.skip.windows_managed'))
+                    issue(entry.path, win_managed_msg)
                     continue
                 if lower_name in excluded_names and normal(entry.path) in exclusions:
                     continue
@@ -248,10 +506,12 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                     if unsafe_attributes(meta) or entry.is_symlink():
                         issue(entry.path, link_reason(entry.path, meta))
                     elif stat.S_ISDIR(meta.st_mode):
-                        stack.append(Frame(entry.path, frame.path, scandir(entry.path)))
+                        stack.append(Frame(entry.path, frame.path, scandir(entry.path), policy.folder(entry.path)))
                     elif stat.S_ISREG(meta.st_mode):
                         ext = os.path.splitext(lower_name)[1]
-                        kind, advice, reason, what = policy.classify(entry.path, meta, frame.path, entry.name, ext)
+                        kind, advice, reason, what = policy.classify(
+                            entry.path, meta, frame.path, entry.name, ext, lower=lower_name, info=frame.info
+                        )
                         files.append((entry.path, frame.path, entry.name, ext, kind, advice,
                                       reason, what, *snapshot(meta)))
                         count += 1
@@ -260,18 +520,32 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
                         frame.size += meta.st_size
                 except OSError as error:
                     issue(entry.path, error)
-                if len(files) >= 4096:
-                    flush()
+                if len(files) >= 16384:
+                    flush_files()
         finally:
             while stack:
                 frame = stack.pop()
                 frame.entries.close()
-                folders.append((frame.path, frame.parent, frame.size, frame.count))
-                if stack:
-                    stack[-1].size += frame.size
-                    stack[-1].count += frame.count
+                folder_parent[frame.path] = frame.parent
+                folder_direct[frame.path] = (frame.size, frame.count)
 
-    flush()
+    flush_files()
+    if issues:
+        connection.executemany('INSERT INTO issues(path, reason) VALUES (?, ?)', issues)
+    totals = {path: [vals[0], vals[1]] for path, vals in folder_direct.items()}
+    for path in sorted(folder_parent, key=len, reverse=True):
+        parent = folder_parent[path]
+        if parent is not None and parent in totals:
+            sz, cnt = totals[path]
+            totals[parent][0] += sz
+            totals[parent][1] += cnt
+    if totals:
+        connection.executemany(
+            'INSERT INTO folders VALUES (?,?,?,?)',
+            ((path, folder_parent[path], sz, cnt) for path, (sz, cnt) in totals.items()),
+        )
+    connection.executescript(INDEXES_SCHEMA)
+    connection.execute('PRAGMA synchronous=NORMAL')
     connection.commit()
     return count, total, skipped
 
@@ -287,10 +561,16 @@ def checked_file(row):
     return meta
 
 
+def _new_hasher(full):
+    if _blake3 is not None:
+        return _blake3(max_threads=_blake3.AUTO) if full else _blake3()
+    return hashlib.sha256()
+
+
 def fingerprint(row, cancel, full):
     meta = checked_file(row)
     identity = (meta.st_dev, meta.st_ino)
-    digest = hashlib.sha256()
+    digest = _new_hasher(full)
     with open(row['path'], 'rb') as stream:
         current = os.fstat(stream.fileno())
         if (current.st_dev, current.st_ino) != identity or snapshot(current) != snapshot(meta):
@@ -584,3 +864,81 @@ def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
         connection.execute('DELETE FROM plan')
         connection.executemany('INSERT INTO plan VALUES (?,?,?,?,?)', rows)
     return volume, target, total, len(rows), skipped
+
+
+class _FileMeta:
+    __slots__ = ('st_size', 'st_mtime')
+
+    def __init__(self, st_size, st_mtime):
+        self.st_size = st_size
+        self.st_mtime = st_mtime
+
+
+def upgrade_game_classification(db_path, cancel=None):
+    """Backfill 'game' category and refined titles on older scan databases in-place."""
+    connection = sqlite3.connect(db_path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute('PRAGMA trusted_schema=OFF')
+    if cancel is not None:
+        connection.set_progress_handler(cancel, 10_000)
+    try:
+        if connection.execute('PRAGMA user_version').fetchone()[0] >= SCHEMA_VERSION:
+            return 0
+        policy = Policy()
+        hints = verdict.GAME_PATH_HINTS
+        matched_folders = []
+        for row in connection.execute('SELECT path FROM folders'):
+            if cancel is not None and cancel():
+                return 0
+            path = row['path']
+            lower = path.lower()
+            if not any(hint in lower for hint in hints):
+                continue
+            info = policy.folder(path)
+            if 'game' in info and 'cache' not in info and 'hf' not in info and not info.get('ollama'):
+                matched_folders.append((normal(path), path))
+        matched_folders.sort(key=lambda pair: len(pair[0]))
+        kept_norms = []
+        minimal_roots = []
+        for norm_path, orig_path in matched_folders:
+            if not any(within(norm_path, prev) for prev in kept_norms):
+                kept_norms.append(norm_path)
+                minimal_roots.append(orig_path)
+
+        candidates = {}
+        cols = 'id, path, folder, name, ext, kind, what, advice, reason, size, mtime'
+        for root in minimal_roots:
+            if cancel is not None and cancel():
+                return 0
+            prefix = root.rstrip(os.sep) + os.sep
+            upper = prefix[:-1] + chr(ord(os.sep) + 1)
+            for row in connection.execute(f'SELECT {cols} FROM files WHERE path >= ? AND path < ?', (prefix, upper)):
+                candidates[row['id']] = row
+        if verdict.GAME_EXT:
+            placeholders = ','.join('?' for _ in verdict.GAME_EXT)
+            for row in connection.execute(
+                f'SELECT {cols} FROM files WHERE ext IN ({placeholders})', tuple(verdict.GAME_EXT)
+            ):
+                candidates[row['id']] = row
+
+        updates = []
+        for row in candidates.values():
+            if cancel is not None and cancel():
+                return 0
+            meta = _FileMeta(row['size'], (row['mtime'] or 0) / 1e9)
+            kind, advice, reason, what = policy.classify(row['path'], meta, row['folder'], row['name'], row['ext'])
+            if kind == 'game' and (kind, advice, reason, what) != (row['kind'], row['advice'], row['reason'], row['what']):
+                updates.append((kind, advice, reason, what, row['id']))
+
+        with connection:
+            if updates:
+                connection.executemany('UPDATE files SET kind=?, advice=?, reason=?, what=? WHERE id=?', updates)
+            connection.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
+        return len(updates)
+    except sqlite3.OperationalError:
+        if cancel is not None and cancel():
+            return 0
+        raise
+    finally:
+        connection.set_progress_handler(None, 0)
+        connection.close()

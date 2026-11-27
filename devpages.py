@@ -297,11 +297,7 @@ class QuickClean(Page):
             self.measure()
 
     def elevate(self):
-        if self.app.job or self.busy:
-            messagebox.showinfo(t('quick.busy_title'), t('quick.busy_msg'), parent=self.root)
-            return
-        if cleaners.relaunch_as_admin(Path(__file__).with_name('app.py')):
-            self.app.close()
+        self.app.relaunch_as_admin()
 
     def measure(self, keys=None):
         targets = [target for target in cleaners.CATALOG if keys is None or target.key in keys]

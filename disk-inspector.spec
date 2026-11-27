@@ -11,6 +11,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     binaries=[],
     datas=[
+        (str(ROOT / 'LICENSE'), '.'),
         (str(Path(sys.base_prefix) / 'LICENSE.txt'), 'licenses/python'),
         (str(ROOT / 'assets'), 'assets'),
         (str(ROOT / 'locales'), 'locales'),

@@ -15,13 +15,116 @@ TRACK = '#ede8f2'
 TRACK_LINE = '#d5cbe0'
 HOVER_BG = '#f4eff9'
 
-PALETTE = ('#694b88', '#437b76', '#876b9e', '#546780', '#906d58', '#5c7567', '#b47b3a', '#7c5d87')
+# Data colours: ten hues spread around the wheel, each dark enough to carry white labels.
+# Brand purple stays for buttons and the sidebar; charts use these so neighbouring items differ.
+PALETTE = (
+    '#5458cf',  # indigo
+    '#d4700f',  # amber orange
+    '#18936a',  # emerald
+    '#d24c4a',  # coral red
+    '#2a82c2',  # sky blue
+    '#8957cc',  # violet
+    '#0f8b8a',  # teal
+    '#c23f78',  # rose
+    '#a9810f',  # gold
+    '#4a5d7e',  # slate
+)
 VERDICT_COLORS = {'green': '#2d8a56', 'amber': '#d0821b', 'red': '#c83737'}
 AGE_COLORS = ('#8e73ad', '#694b88', '#c97a16', '#c83737')
 
 _ZERO_AXIS = '#cfc5da'
 _TOOLTIP_BG = '#302639'
 _LEGEND_ACTIVE_BG = '#eae1f4'
+
+
+def squarify(values, x, y, w, h):
+    """Squarified treemap layout (Bruls, Huizing, van Wijk 2000).
+
+    values must be sorted from largest to smallest. Returns one (x, y, w, h) per value,
+    in the same order, filling the rectangle with tiles kept as close to square as possible.
+    """
+    values = [max(0.0, float(v)) for v in values]
+    total = sum(values)
+    rects = [(x, y, 0.0, 0.0)] * len(values)
+    if total <= 0 or w <= 0 or h <= 0:
+        return rects
+    scale = w * h / total
+    areas = [v * scale for v in values]
+
+    def worst(row, length):
+        s = sum(row)
+        if s <= 0 or length <= 0:
+            return float('inf')
+        return max(max(length * length * r / (s * s), (s * s) / (length * length * r)) for r in row if r > 0)
+
+    i = 0
+    n = len(areas)
+    while i < n:
+        if areas[i] <= 0:
+            i += 1
+            continue
+        length = min(w, h)
+        start = i
+        row = [areas[i]]
+        i += 1
+        while i < n and areas[i] > 0 and worst(row + [areas[i]], length) <= worst(row, length):
+            row.append(areas[i])
+            i += 1
+        s = sum(row)
+        if w >= h:
+            col_w = s / h if h else 0.0
+            yy = y
+            for k, a in enumerate(row):
+                rh = a / col_w if col_w else 0.0
+                rects[start + k] = (x, yy, col_w, rh)
+                yy += rh
+            x += col_w
+            w -= col_w
+        else:
+            row_h = s / w if w else 0.0
+            xx = x
+            for k, a in enumerate(row):
+                rw = a / row_h if row_h else 0.0
+                rects[start + k] = (xx, y, rw, row_h)
+                xx += rw
+            y += row_h
+            h -= row_h
+    return rects
+
+
+def paint_tile(canvas, x0, y0, x1, y1, *, color, title, subtitle='', caption='', tag, font, scale, gap=2):
+    """Draw one treemap tile with a white gap around it and as many label lines as fit.
+
+    Returns (box_tag, text_tag or None). scale converts 96-DPI units to pixels.
+    """
+    half = gap / 2.0
+    bx0, by0, bx1, by1 = x0 + half, y0 + half, x1 - half, y1 - half
+    box_tag, text_tag = f'{tag}_box', f'{tag}_txt'
+    if bx1 - bx0 < 1 or by1 - by0 < 1:
+        return box_tag, None
+    canvas.create_rectangle(bx0, by0, bx1, by1, fill=color, outline=color, width=1, tags=(tag, box_tag))
+    w, h = bx1 - bx0, by1 - by0
+    if w < scale(40) or h < scale(17):
+        return box_tag, None
+    big = w > scale(170) and h > scale(78)
+    size = 11 if big else 9
+    pad = scale(8 if big else 6)
+    room = w - pad * 2
+    line_y = by0 + scale(6 if big else 4)
+    name = _clip_text(title, room, scale(size * 0.74), scale(size * 1.4))
+    canvas.create_text(bx0 + pad, line_y, text=name, anchor='nw', fill='white',
+                       font=(font, size, 'bold'), tags=(tag, text_tag))
+    line_y += scale(size * 1.9)
+    if subtitle and h > line_y - by0 + scale(13):
+        sub = _clip_text(subtitle, room, scale(8 * 0.72), scale(8 * 1.38))
+        canvas.create_text(bx0 + pad, line_y, text=sub, anchor='nw', fill='white',
+                           font=(font, 9 if big else 8), tags=(tag, text_tag))
+        line_y += scale(16 if big else 14)
+    if caption and h > line_y - by0 + scale(13):
+        cap = _clip_text(caption, room, scale(8 * 0.72), scale(8 * 1.38))
+        canvas.create_text(bx0 + pad, line_y, text=cap, anchor='nw', fill='#f1ecf7',
+                           font=(font, 8), tags=(tag, text_tag))
+    return box_tag, text_tag
 
 
 def px(widget, units):
@@ -216,6 +319,32 @@ class ChartCanvas(tk.Canvas):
         self._last_width = -1
         self._redraw()
 
+    def set_treemap(
+        self,
+        title,
+        items,
+        *,
+        right_text='',
+        height=220,
+        on_click=None,
+        empty_text='',
+    ):
+        """Squarified treemap: area = value. items: key, label, value, color, subtitle, caption, tooltip."""
+        self._spec = (
+            'treemap',
+            {
+                'title': title,
+                'items': [it for it in (items or ()) if float(it.get('value') or 0) > 0],
+                'right_text': right_text,
+                'height': height,
+                'on_click': on_click,
+                'empty_text': empty_text,
+            },
+        )
+        self._on_click = on_click
+        self._last_width = -1
+        self._redraw()
+
     def set_diverging(
         self,
         title,
@@ -293,6 +422,9 @@ class ChartCanvas(tk.Canvas):
         if not meta:
             return
         kind = meta['kind']
+        if kind == 'tile':
+            self.itemconfigure(meta['box'], outline=meta['color'], width=1)
+            return
         if kind == 'seg':
             self.itemconfigure(meta['box'], outline=meta['base_outline'], width=meta['base_width'])
             if meta.get('active'):
@@ -307,6 +439,12 @@ class ChartCanvas(tk.Canvas):
         if not meta:
             return
         kind = meta['kind']
+        if kind == 'tile':
+            self.itemconfigure(meta['box'], outline=INK, width=3)
+            self.tag_raise(meta['box'])
+            if meta.get('txt'):
+                self.tag_raise(meta['txt'])
+            return
         if kind == 'seg':
             self.itemconfigure(meta['box'], outline=INK, width=2)
             self.tag_raise(meta['box'])
@@ -383,6 +521,8 @@ class ChartCanvas(tk.Canvas):
             self._draw_diverging(canvas_w, params)
         elif kind == 'gauge':
             self._draw_gauge(canvas_w, params)
+        elif kind == 'treemap':
+            self._draw_treemap(canvas_w, params)
 
     def _draw_header(self, canvas_w, title, right_text, font):
         pad_x = self._px(12)
@@ -683,6 +823,40 @@ class ChartCanvas(tk.Canvas):
             if tooltip:
                 self._tooltips[tag] = tooltip
             self._hit_meta[tag] = {'kind': 'row', 'bg': f'{tag}_bg', 'base_fill': PANEL}
+
+    def _draw_treemap(self, canvas_w, p):
+        font = ui_font()
+        items = sorted(p['items'], key=lambda it: float(it.get('value') or 0), reverse=True)
+        if not items:
+            self._draw_empty(canvas_w, p['title'], p['right_text'], p['empty_text'], font)
+            return
+        self._set_height(self._px(p['height']))
+        if canvas_w < self._px(80):
+            return
+        self._draw_header(canvas_w, p['title'], p['right_text'], font)
+        x0, y0 = self._px(8), self._px(28)
+        w = canvas_w - self._px(16)
+        h = self._px(p['height']) - y0 - self._px(8)
+        if w <= 0 or h <= 0:
+            return
+        rects = squarify([it['value'] for it in items], x0, y0, w, h)
+        on_click = p['on_click']
+        for idx, (item, (rx, ry, rw, rh)) in enumerate(zip(items, rects)):
+            if rw <= 0 or rh <= 0:
+                continue
+            tag = f'tile_{idx}'
+            color = item.get('color') or PALETTE[idx % len(PALETTE)]
+            box, txt = paint_tile(
+                self, rx, ry, rx + rw, ry + rh, color=color, title=str(item.get('label', '')),
+                subtitle=str(item.get('subtitle', '')), caption=str(item.get('caption', '')),
+                tag=tag, font=font, scale=self._px,
+            )
+            key = item.get('key')
+            if on_click is not None and key is not None:
+                self._hits[tag] = key
+            if item.get('tooltip'):
+                self._tooltips[tag] = item['tooltip']
+            self._hit_meta[tag] = {'kind': 'tile', 'box': box, 'txt': txt, 'color': color}
 
     def _draw_diverging(self, canvas_w, p):
         font = ui_font()

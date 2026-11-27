@@ -10,27 +10,33 @@ Find out what fills your Windows drive and what it would take to recover the spa
 
 [![Quick Clean showing reclaimable space, safety ratings and cleanup methods](docs/images/quick-clean-en.png)](docs/images/quick-clean-en.png)
 
-### Install v0.2.2
+| Dev Project Artifacts | AI Models |
+| --- | --- |
+| [![Dev Project Artifacts showing stale node_modules, .venv and Cargo targets](docs/images/projects-en.png)](docs/images/projects-en.png) | [![AI Models showing Hugging Face, Ollama, LM Studio and ComfyUI duplicates](docs/images/ai-models-en.png)](docs/images/ai-models-en.png) |
 
-Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+[![Games showing per-game sizes across Steam, HoYoPlay, Epic, Xbox and Riot with drive-move guides](docs/images/games-en.png)](docs/images/games-en.png)
+
+### Install v0.3.0
+
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.0), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
 
 | Edition | Getting started |
 | --- | --- |
-| Installer | Double-click `TaroKit-DiskInspector-Setup-0.2.2.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
-| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.2.2.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.0.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
+| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.0.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
 | Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
 
-> **Windows SmartScreen:** The v0.2.2 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
+> **Windows SmartScreen:** The v0.3.0 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
 
 **Install from PowerShell.** Open PowerShell in the folder containing the installer and run the command below. It waits for silent installation to finish. Open the app from Start afterward.
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.0.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### First scan
 
-Select a drive or folder and start a scan. Use the treemap to find the largest folders, or inspect duplicate files by full SHA-256 hash. For developer caches, open Quick Clean and read the cleanup method for each item before selecting it. Some caches can be rebuilt, while removing a model can require a large download. Start with ordinary user permissions. The NTFS MFT fast scan and certain cleanup operations require elevation.
+Select a drive or folder and start a scan. Use the treemap to find the largest folders, or inspect duplicate files by full BLAKE3 hash. For developer caches, open Quick Clean and read the cleanup method for each item before selecting it. Some caches can be rebuilt, while removing a model can require a large download. Start with ordinary user permissions. The NTFS MFT fast scan and certain cleanup operations require elevation.
 
 ### How it works
 
@@ -53,6 +59,25 @@ py -3.12 check_i18n.py
 
 The packaged Python runtime includes its license at `_internal/licenses/python/LICENSE.txt`.
 
+### How it compares
+
+| Aspect | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
+| --- | --- | --- | --- | --- | --- |
+| Price & license | Free, open source (GPL-3.0) | Free (personal) / Paid (commercial) | Free, open source (GPL) | Free, open source (MIT) | Free / Paid Pro |
+| Tech stack | Python + Tk (+ Rust BLAKE3) | Native C++ / Delphi | Native C++ | Rust + Tauri 2 | Native (Windows) |
+| Platforms | Windows 10/11 only | Windows only | Windows only | Windows / macOS / Linux | Windows only |
+| Scan engine | NTFS MFT fast scan (admin) + SQLite | NTFS MFT (very fast) | Standard directory walk (slower) | Native multi-threaded (very fast) | NTFS MFT (fast) |
+| Visualization | Treemap, ranked bars, stacked charts | Treemap | Treemap | Treemap, 3D Galaxy view | Bar chart (Treemap in Pro) |
+| Duplicate finder | Full BLAKE3 (multi-threaded) | Built-in | No | Built-in (xxHash3) | Pro only |
+| Cleanup safety guidance | Green / Amber / Red ratings + reasons | No (user decides) | No (user decides) | No (user decides) | No (user decides) |
+| Dev caches & build artifacts | 50+ caches + `node_modules` / `.venv` / `target` | No | No | Downloads cleanup only | No |
+| Local AI models & ComfyUI | HF / Ollama / LM Studio + ComfyUI workflow audit | No | No | No | No |
+| PC game library | Steam / HoYoPlay / Epic / Standalone + move guides | No | No | No | No |
+| Space growth & cleanup plan | Auto baseline diff + target-GB plan | No | No | No | History in Pro |
+| Local disk inspection | Yes (100% local) | Yes | Yes | Yes | Yes |
+
+> Choose **WizTree** or **DiskRaptor** if you only want the fastest general-purpose treemap, 3D visualization, or macOS/Linux support. Choose **Disk Inspector** if you want Windows-focused cleanup guidance for developer caches, local AI models, and large PC games.
+
 ### Design inspiration
 
 - Exploring disk usage — [WinDirStat](https://github.com/windirstat/windirstat) · [WizTree](https://diskanalyzer.com/)
@@ -60,10 +85,28 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 - Reviewing cleanup targets — [BleachBit](https://github.com/bleachbit/bleachbit)
 - Identifying build artifacts and dependency folders — [npkill](https://github.com/voidcosmos/npkill) · [kondo](https://github.com/tbillington/kondo)
 
+### Update check and privacy
+
+Disk inspection runs 100% locally: scanning, duplicate detection and cleanup advice never upload your files, file names or paths. Only the two features below go online.
+
+**Game names.** The Games page translates common titles with data bundled in the app. **Look Up Names Online** contacts the Steam store only after you press it and confirm. It sends Steam app IDs, or the game name for non-Steam games.
+
+**Update check.** Once a day the app asks `tarokit.com` whether a newer version exists and shows a banner if one does. The request carries only the app version, the interface language and a random install ID created on your PC; the server stores a salted hash of that ID to count anonymous daily users. No file names, paths or personal data are sent. Turn off **Check for updates automatically** in About to stop it; a manual check then sends no install ID.
+
+### Support
+
+Enjoying my project? [Please support it on Ko-fi!](https://ko-fi.com/M4H82A8SOS)
+
 ### Technical references
 
 - [Hugging Face cache management](https://huggingface.co/docs/huggingface_hub/guides/manage-cache)
 - [ComfyUI model search paths](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)
+
+### License
+
+Copyright © 2026 TaroKit. Licensed under the [GNU General Public License v3.0](LICENSE).
+
+The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for rebranding or implying endorsement without permission.
 
 ## 繁體中文
 
@@ -71,22 +114,28 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 
 [![一鍵清理的繁體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
 
-### 安裝 v0.2.2
+| 開發專案產物 | AI 模型 |
+| --- | --- |
+| [![開發專案產物頁面，依技術棧找出久未使用的 node_modules、.venv 與建置輸出](docs/images/projects-zh-tw.png)](docs/images/projects-zh-tw.png) | [![AI 模型頁面，統一盤點 Hugging Face、Ollama、LM Studio 與 ComfyUI 重複模型](docs/images/ai-models-zh-tw.png)](docs/images/ai-models-zh-tw.png) |
 
-從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+[![遊戲空間頁面，一覽 Steam、HoYoPlay、Epic、Xbox 與 Riot 等平台遊戲容量並附搬移到 D 槽教學](docs/images/games-zh-tw.png)](docs/images/games-zh-tw.png)
+
+### 安裝 v0.3.0
+
+從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.0) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
 
 | 方式 | 操作 |
 | --- | --- |
-| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.2.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
-| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.2.2.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.0.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
+| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.0.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
 | 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
 
-> **Windows SmartScreen 提示：** v0.2.2 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
+> **Windows SmartScreen 提示：** v0.3.0 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
 
 **PowerShell 靜默安裝。** 在安裝檔所在的資料夾開啟 PowerShell 並執行以下指令。安裝完成後，從開始功能表開啟程式。
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.0.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### 設計與建置
@@ -120,10 +169,11 @@ py -3.12 check_i18n.py
 - **開發專案產物**：功能類似 npkill／kondo。在程式碼資料夾裡找 `node_modules`、`.venv`、`target`、`bin`／`obj`、`build`、`.next`、`.gradle`、`.dart_tool`、`__pycache__` 等資料夾。旁邊必須有 `package.json`、`Cargo.toml`、`*.csproj` 之類的專案檔才會列出，並依專案多久沒變動，預先勾選久未使用的。
 - **AI 模型**：一個模型一列，涵蓋 Hugging Face 快取（依 repo 列出）、Ollama（用 `ollama rm` 移除）、LM Studio（會讀取它的下載資料夾設定）、ComfyUI／Stability Matrix／共享模型資料夾和 PyTorch Hub。同名且同大小的重複模型標成綠色。
 - **ComfyUI 模型**：自動偵測 ComfyUI、ComfyUI Desktop、Stability Matrix 和 `extra_model_paths.yaml`，然後比對工作流 JSON 和 PNG 裡記錄的模型引用。沒有被引用的標綠色，被引用的標紅色。
+- **遊戲空間**：免全碟掃描直接列出 Steam、HoYoPlay、Epic、Xbox、Riot 與獨立安裝遊戲（原神、星鐵、絕區零、異環、鳴潮等），附視覺化排行圖與各平台搬移到 D 槽教學。
 
 ## 磁碟分析（需要掃描）
 
-空間總覽（矩形圖）、大檔案（預設 0.5 GB 以上）、重複檔案（完整 SHA-256 比對）、下載資料夾（會找出被移到其他磁碟的下載資料夾）、久未修改、檔案類型、檔案年代、空間變化、清理計畫、全部檔案、略過的項目。
+空間總覽（矩形圖）、大檔案（預設 0.5 GB 以上）、重複檔案（完整 BLAKE3 比對）、下載資料夾（會找出被移到其他磁碟的下載資料夾）、久未修改、檔案類型、檔案年代、空間變化、清理計畫、全部檔案、略過的項目。
 
 - 掃描結果會保留下來，下次開啟時直接顯示，並標出掃描時間。按「開始掃描」才會重新掃描。
 - 用系統管理員身分執行時，可以啟用 NTFS MFT 快速掃描。
@@ -134,7 +184,32 @@ py -3.12 check_i18n.py
 
 結果和設定存放在 `%LOCALAPPDATA%\TaroKit\DiskInspector`。
 
+磁碟檢查功能 100% 本機執行：掃描、重複檔案比對與清理建議都不會上傳檔案、檔名或路徑。只有以下兩項功能會連網。
+
+**遊戲名稱。** 遊戲空間頁以程式內建資料翻譯常見遊戲名稱。只有按下「線上查詢名稱」並確認後才會連上 Steam 商店，送出 Steam 遊戲編號；非 Steam 遊戲則送出遊戲名稱。
+
+**更新檢查。** 程式每天最多一次向 `tarokit.com` 查詢是否有新版本，有的話在視窗上方顯示提示。請求只包含版本號、介面語言，以及在這台電腦隨機產生的安裝代碼；伺服器只保存代碼加鹽後的雜湊，用來統計匿名每日使用人數，不會傳送檔名、路徑或個人資料。在「關於」取消「自動檢查更新」即可完全停止；手動檢查時不會附上安裝代碼。
+
 發行檔內附 Python 執行環境授權，位置為 `_internal/licenses/python/LICENSE.txt`。
+
+### 與常見磁碟分析工具比較
+
+| 比較項目 | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
+| --- | --- | --- | --- | --- | --- |
+| 價格與授權 | 免費開源（GPL-3.0） | 個人免費／商用付費 | 免費開源（GPL） | 免費開源（MIT） | 免費／Pro 付費 |
+| 技術架構 | Python + Tk（重複比對用 Rust BLAKE3） | 原生 C++／Delphi | 原生 C++ | Rust + Tauri 2 | 原生（Windows） |
+| 支援平台 | 僅限 Windows 10／11 | 僅限 Windows | 僅限 Windows | Windows / macOS / Linux | 僅限 Windows |
+| 掃描引擎 | NTFS MFT 快掃（管理員）+ SQLite | NTFS MFT（極快） | 標準目錄走訪（較慢） | 原生多執行緒（極快） | NTFS MFT（快） |
+| 視覺化圖表 | 矩形圖、容量排行長條圖、堆疊分布圖 | 矩形圖 | 矩形圖 | 矩形圖、3D Galaxy 檢視 | 長條圖（矩形圖需 Pro） |
+| 重複檔案比對 | 完整多執行緒 BLAKE3 | 內建 | 無 | 內建（xxHash3） | 僅 Pro 版 |
+| 刪除風險提示 | 綠／橘／紅安全分級＋說明原因 | 無（使用者自行判斷） | 無（使用者自行判斷） | 無（使用者自行判斷） | 無（使用者自行判斷） |
+| 開發快取與建置產物 | 50+ 快取＋`node_modules` / `.venv` / `target` | 無 | 無 | 僅下載資料夾清理 | 無 |
+| 本機 AI 模型與 ComfyUI | HF / Ollama / LM Studio＋工作流引用核對 | 無 | 無 | 無 | 無 |
+| PC 遊戲空間專頁 | Steam / HoYoPlay / Epic / 獨立版＋搬移教學 | 無 | 無 | 無 | 無 |
+| 空間變化與清理計畫 | 自動基準比對＋依目標 GB 產生清單 | 無 | 無 | 無 | 歷史紀錄需 Pro |
+| 磁碟檢查本機執行 | 是（磁碟檢查功能 100% 本機執行） | 是 | 是 | 是 | 是 |
+
+> 若只需要極速通用掃描、3D 視覺化或 macOS／Linux 跨平台支援，**WizTree** 與 **DiskRaptor** 會更合適；若主要在 Windows 整理開發快取、本機 AI 模型與大型 PC 遊戲且希望先看安全建議，**Disk Inspector** 會更貼近需求。
 
 ### 設計啟發
 
@@ -143,7 +218,17 @@ py -3.12 check_i18n.py
 - 檢視可清理項目 — [BleachBit](https://github.com/bleachbit/bleachbit)
 - 辨識專案的建置產物與相依套件資料夾 — [npkill](https://github.com/voidcosmos/npkill) · [kondo](https://github.com/tbillington/kondo)
 
+### 支持贊助
+
+喜歡我的專案嗎？[請到 Ko-fi 上支持贊助！](https://ko-fi.com/M4H82A8SOS)
+
 ### 技術參考
 
 - [Hugging Face 快取管理文件](https://huggingface.co/docs/huggingface_hub/guides/manage-cache)
 - [ComfyUI 模型搜尋路徑設定範例](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)
+
+### 授權條款
+
+Copyright © 2026 TaroKit。本專案採用 [GNU General Public License v3.0](LICENSE) 授權。
+
+`assets/` 內的 TaroKit 名稱、標誌與吉祥物圖像不隨程式碼授權，未經許可不得用於重製品牌或暗示官方背書。

@@ -22,10 +22,13 @@ from i18n import t
 
 import aipage
 import charts
+import cleaners
 import comfy
 import devpages
 import engine
+import gamespage
 import memory
+import updates
 import verdict
 import windows
 
@@ -34,13 +37,13 @@ BG, PANEL, LINE = '#f7f5f9', '#ffffff', '#ded8e5'
 NAV, NAV_HOVER, ACCENT = '#302639', '#493955', '#694b88'
 INK, MUTED, PALE = '#30263b', '#685e72', '#efe8f6'
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
-VERSION = '0.2.2'
+VERSION = '0.3.0'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = i18n.resource_path('assets')
 PAGE = 250
-PAGE_KEYS = {'quick', 'projects', 'ai', 'about'}
+PAGE_KEYS = {'quick', 'projects', 'ai', 'games', 'about'}
 VIZ_MODES = {'types', 'age', 'models', 'large', 'dupes', 'downloads', 'old', 'all', 'growth', 'plan'}
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
                   verdict.RED: ('#8b1d1d', '#fdeceb')}
@@ -84,12 +87,18 @@ def modes():
 
 
 def page_titles():
-    return {'quick': t('nav.quick'), 'projects': t('nav.projects'), 'ai': t('nav.ai'), 'about': t('nav.about')}
+    return {
+        'quick': t('nav.quick'),
+        'projects': t('nav.projects'),
+        'ai': t('nav.ai'),
+        'games': t('nav.games'),
+        'about': t('nav.about'),
+    }
 
 
 def navigation():
     return (
-        (t('nav.section.clean'), ('quick', 'projects', 'ai', 'models')),
+        (t('nav.section.clean'), ('quick', 'projects', 'ai', 'models', 'games')),
         (t('nav.section.analyze'), ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')),
     )
 
@@ -277,6 +286,7 @@ class AboutPage:
             t('about.desc_1'),
             t('about.desc_2'),
             t('about.desc_3', data_dir=DATA_DIR),
+            t('about.license'),
         )
         for line in details:
             tk.Label(card, text=line, bg=PANEL, fg=INK, font=(font, BODY), anchor='w', justify='left',
@@ -288,8 +298,19 @@ class AboutPage:
                                 values=[label for _, label in language_options()])
         lang_box.pack(side='left')
         lang_box.bind('<<ComboboxSelected>>', lambda _: app.change_language())
+        update_row = tk.Frame(card, bg=PANEL)
+        update_row.pack(fill='x', pady=(unit(12), 0))
+        self.auto_update = tk.BooleanVar(value=updates.enabled())
+        ttk.Checkbutton(update_row, text=t('update.auto_check'), variable=self.auto_update, style='Panel.TCheckbutton',
+                        command=lambda: updates.set_enabled(self.auto_update.get())).pack(side='left')
+        self.check_button = button(update_row, t('update.check_now'), lambda: app.check_updates(manual=True))
+        self.check_button.pack(side='left', padx=(unit(10), 0))
+        tk.Label(card, text=t('update.privacy_note'), bg=PANEL, fg=MUTED, font=(font, 8), anchor='w', justify='left',
+                 wraplength=unit(820)).pack(fill='x', pady=(unit(4), 0))
+        tk.Label(card, text=t('about.kofi_prompt'), bg=PANEL, fg=INK, font=(font, BODY, 'bold'), anchor='w',
+                 justify='left', wraplength=unit(820)).pack(fill='x', pady=(unit(16), 0))
         links = tk.Frame(card, bg=PANEL)
-        links.pack(fill='x', pady=(unit(16), 0))
+        links.pack(fill='x', pady=(unit(8), 0))
         button(links, t('about.website'), lambda: app.shell(TAROKIT_URL), True).pack(side='left')
         self.kofi_badge = logo(app.root, 'kofi-button.png', 145)
         ttk.Button(links, image=self.kofi_badge, text=t('about.kofi'), compound='image',
@@ -369,7 +390,13 @@ class App:
         self.chart_tooltips = {}
         self.chart_hover_tag = None
         self.chart_tooltip_win = None
-        self.root.title(f'{app_title()} {VERSION}')
+        self.update_info = None
+        self.update_checking = False
+        self.chart_expanded = False
+        self.chart_parent_total = 0
+        self.is_admin = cleaners.is_admin()
+        self.mft_chip = None
+        self.root.title(self.window_title())
         self.brand_mark = logo(self.root, 'disk-inspector.png', 40)
         self.root.iconbitmap(default=str(BRAND_ASSETS / 'disk-inspector.ico'))
         width, height = fit_window(root, 1360, 880)
@@ -385,6 +412,7 @@ class App:
         self.restore_models()
         self.show('quick')
         self.root.after(80, self.poll)
+        self.root.after(4000, self.auto_update_check)
 
     def style(self):
         font = ui_font()
@@ -402,6 +430,8 @@ class App:
         style.configure('Treeview.Heading', background='#eee9f2', foreground=INK, font=(font, BODY, 'bold'), padding=5)
         style.map('Treeview', background=[('selected', ACCENT)], foreground=[('selected', 'white')])
         style.configure('Horizontal.TProgressbar', troughcolor='#e8e0ee', background=ACCENT, bordercolor=BG)
+        style.configure('Panel.TCheckbutton', background=PANEL)
+        style.map('Panel.TCheckbutton', background=[('active', PANEL)])
 
     def build(self):
         font = ui_font()
@@ -470,6 +500,9 @@ class App:
         outer = tk.Frame(self.root, bg=BG, padx=unit(16 if self.compact else 22), pady=unit(10 if self.compact else 16))
         outer.pack(side='left', fill='both', expand=True)
         self.outer = outer
+        self.banner_slot = tk.Frame(outer, bg=BG)
+        self.banner_slot.pack(fill='x')
+        self.render_update_banner()
         main = tk.Frame(outer, bg=BG)
         self.scan_view = main
         top = ttk.Frame(main)
@@ -485,8 +518,12 @@ class App:
         self.stop_button.state(['disabled'])
         scope_info = ttk.Frame(main)
         scope_info.pack(fill='x', pady=(4, 10))
-        self.fast_check = ttk.Checkbutton(scope_info, text=t('scope.fast_scan'), variable=self.fast_scan)
+        self.fast_check = ttk.Checkbutton(scope_info, text=t('scope.fast_scan'), variable=self.fast_scan,
+                                          command=self.update_mft_status)
         self.fast_check.pack(side='right', padx=(unit(8), 0))
+        self.mft_chip = tk.Frame(scope_info, bg=BG)
+        self.mft_chip.pack(side='right', padx=(unit(8), 0))
+        self.update_mft_status()
         self.scope_path = ttk.Label(scope_info, foreground=MUTED, wraplength=unit(640))
         self.scope_path.pack(side='left', fill='x', expand=True)
         if self.scope_trace_id is not None:
@@ -536,7 +573,7 @@ class App:
         self.export_button = button(self.tools, t('btn.export_csv'), self.export)
         self.export_button.pack(side='right')
         self.compare_button = button(main, t('btn.compare_content'), self.start_compare, True)
-        chart_height = 64 if self.short_window else 93 if self.compact else 118
+        chart_height = 84 if self.short_window else 150 if self.compact else 190
         self.chart = tk.Canvas(main, height=unit(chart_height), bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         self.chart.bind('<Configure>', lambda _: self.draw_chart())
         self.chart.bind('<Button-1>', self.chart_click)
@@ -590,7 +627,8 @@ class App:
 
         def wrap_main(event):
             length = max(1, event.width)
-            self.scope_path.configure(wraplength=max(1, length - self.fast_check.winfo_reqwidth() - unit(8)))
+            self.scope_path.configure(wraplength=max(1, length - self.fast_check.winfo_reqwidth()
+                                                     - self.mft_chip.winfo_reqwidth() - unit(16)))
             for label in (self.subtitle, detail, status):
                 label.configure(wraplength=length)
 
@@ -630,7 +668,7 @@ class App:
         i18n.set_locale(code)
         self.hide_chart_tooltip()
         self.viz_chart.hide_tooltip()
-        self.root.title(f'{app_title()} {VERSION}')
+        self.root.title(self.window_title())
         self.language_var.set(dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
         self.verdict_filter.set(dict(verdict_filter_options()).get(verdict_code, t('filter.all')))
         self.model_filter.set(dict(model_filter_options()).get(model_code, t('filter.models_all')))
@@ -702,6 +740,101 @@ class App:
 
     def about(self):
         self.show('about')
+
+    def window_title(self):
+        title = f'{app_title()} {VERSION}'
+        return f"{title} · {t('admin.title_badge')}" if self.is_admin else title
+
+    def relaunch_as_admin(self):
+        if self.job or any(getattr(page, 'busy', False) for page in self.pages.values()):
+            messagebox.showinfo(t('quick.busy_title'), t('quick.busy_msg'), parent=self.root)
+            return
+        if cleaners.relaunch_as_admin(Path(__file__).with_name('app.py')):
+            self.close()
+
+    def update_mft_status(self):
+        chip = self.mft_chip
+        if chip is None or not chip.winfo_exists():
+            return
+        for child in chip.winfo_children():
+            child.destroy()
+        font = ui_font()
+        if not self.fast_scan.get():
+            tk.Label(chip, text=t('mft.status_off'), bg=BG, fg=MUTED, font=(font, 8)).pack(side='left')
+        elif self.is_admin:
+            tk.Label(chip, text='● ' + t('mft.status_ready'), bg=BG, fg='#18794e', font=(font, 8, 'bold')).pack(side='left')
+        else:
+            tk.Label(chip, text='● ' + t('mft.status_need_admin'), bg=BG, fg='#a15c07', font=(font, 8, 'bold')).pack(side='left')
+            button(chip, t('admin.relaunch'), self.relaunch_as_admin).pack(side='left', padx=(px(self.root, 6), 0))
+
+    def auto_update_check(self):
+        if updates.due():
+            self.check_updates(manual=False)
+
+    def check_updates(self, manual=False):
+        if self.update_checking:
+            return
+        self.update_checking = True
+
+        def work():
+            try:
+                result, failed = updates.check(VERSION, manual=manual), False
+            except Exception:
+                result, failed = None, True
+            self.events.put(('update_result', (manual, result, failed)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_result(self, manual, result, failed):
+        self.update_checking = False
+        if failed or result is None:
+            if manual:
+                messagebox.showwarning(t('update.title'), t('update.failed'), parent=self.root)
+            return
+        if not result['update']:
+            if manual:
+                messagebox.showinfo(t('update.title'), t('update.up_to_date', version=VERSION), parent=self.root)
+            return
+        if manual or result['latest'] != updates.skipped():
+            self.update_info = result
+            self.render_update_banner()
+        if manual and messagebox.askyesno(
+                t('update.title'), t('update.available_prompt', latest=result['latest'], current=VERSION), parent=self.root):
+            self.shell(result['url'])
+
+    def dismiss_update(self, skip_version=False):
+        if skip_version and self.update_info:
+            updates.skip(self.update_info['latest'])
+        self.update_info = None
+        self.render_update_banner()
+
+    def render_update_banner(self):
+        slot = getattr(self, 'banner_slot', None)
+        if slot is None:
+            return
+        for child in slot.winfo_children():
+            child.destroy()
+        info = self.update_info
+        if not info:
+            slot.configure(height=1)
+            return
+        font = ui_font()
+        unit = lambda size: px(self.root, size)
+        bar = tk.Frame(slot, bg=PALE, highlightbackground='#cdb9e3', highlightthickness=1, padx=unit(12), pady=unit(6))
+        bar.pack(fill='x', pady=(0, unit(8)))
+        close = tk.Button(bar, text='×', bg=PALE, fg=MUTED, bd=0, relief='flat', cursor='hand2', font=(font, 11),
+                          activebackground=PALE, command=self.dismiss_update)
+        close.pack(side='right')
+        button(bar, t('update.skip'), lambda: self.dismiss_update(skip_version=True)).pack(side='right', padx=(unit(6), unit(4)))
+        button(bar, t('update.download'), lambda: self.shell(info['url']), True).pack(side='right')
+        text = tk.Frame(bar, bg=PALE)
+        text.pack(side='left', fill='x', expand=True)
+        tk.Label(text, text=t('update.banner', latest=info['latest'], current=VERSION), bg=PALE, fg=INK,
+                 font=(font, BODY, 'bold'), anchor='w').pack(fill='x')
+        if info.get('notes'):
+            notes = tk.Label(text, text=info['notes'], bg=PALE, fg=MUTED, font=(font, 8), anchor='w', justify='left')
+            notes.pack(fill='x')
+            text.bind('<Configure>', lambda event: notes.configure(wraplength=max(1, event.width)))
 
     @property
     def result_db(self):
@@ -840,6 +973,9 @@ class App:
                         charts.VERDICT_COLORS['green'],
                     )
                 continue
+            if event == 'update_result':
+                self.on_update_result(*value)
+                continue
             if event == 'auto_baseline_saved':
                 if self.mode == 'growth':
                     self.refresh_growth_baselines()
@@ -870,13 +1006,6 @@ class App:
                     now = time.monotonic()
                     rate = first / max(1, now - self.scan_started)
                     self.status.set(t('status.scan_progress', method=self.scan_method, rate=rate, skipped=third, path=path))
-                    if self.live_db is None:
-                        self.live_db = engine.connect(self.pending_database.resolve().as_uri() + '?mode=ro')
-                        self.live_db.execute('PRAGMA busy_timeout=50')
-                    if (now - self.last_live_refresh >= 0.65 and not self.page and not self.table.selection()
-                            and self.mode not in {'models', 'dupes', 'growth', 'plan'}):
-                        self.last_live_refresh = now
-                        self.refresh(preserve_scroll=True)
                 elif self.job == 'compare':
                     self.status.set(t('status.compare_progress', checked=first, groups=second, path=path))
                 elif self.job == 'cleanup':
@@ -1113,7 +1242,7 @@ class App:
     def page_for(self, mode):
         if mode not in self.pages:
             factory = {'quick': devpages.QuickClean, 'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels,
-                       'about': AboutPage}[mode]
+                       'games': gamespage.GameLibrary, 'about': AboutPage}[mode]
             self.pages[mode] = factory(self.outer, self)
         return self.pages[mode]
 
@@ -2023,6 +2152,7 @@ class App:
         self.prev_button.state(['!disabled'] if self.page else ['disabled'])
         self.page_text.set(page_label)
         self.chart_data = chart_data
+        self.chart_parent_total = parent_total if self.mode == 'overview' else 0
         self.draw_chart()
         if not rows:
             empty = t('empty.no_scan') if self.db is None else t('empty.no_match')
@@ -2081,55 +2211,43 @@ class App:
             self.draw_drive_chart(font, unit)
             return
 
-        target_h = unit(64 if self.short_window else 100 if self.compact else 124)
+        base, tall = (84, 220) if self.short_window else (150, 330) if self.compact else (190, 400)
+        target_h = unit(tall if self.chart_expanded else base)
         if int(self.chart.cget('height')) != target_h:
             self.chart.configure(height=target_h)
-        self.chart.create_text(unit(12), unit(10), text=t('chart.title'), anchor='nw', fill=MUTED, font=(font, 9))
+        self.chart.create_text(unit(12), unit(9), text=t('chart.title'), anchor='nw', fill=MUTED, font=(font, 9))
+        canvas_w = self.chart.winfo_width()
+        toggle = self.chart.create_text(canvas_w - unit(16), unit(8), anchor='ne', fill=ACCENT, font=(font, 8, 'bold'),
+                                        text=t('chart.collapse') if self.chart_expanded else t('chart.expand'),
+                                        tags=('chart_toggle',))
+        box = self.chart.bbox(toggle)
+        if box:
+            pill = self.chart.create_rectangle(box[0] - unit(8), box[1] - unit(2), box[2] + unit(8), box[3] + unit(2),
+                                               fill=PALE, outline=PALE, tags=('chart_toggle', 'chart_toggle_box'))
+            self.chart.tag_lower(pill, toggle)
+            self.chart_paths['chart_toggle'] = None
         if not self.chart_data:
             return
-        width = self.chart.winfo_width() - unit(12)
-        height = self.chart.winfo_height() - unit(38)
+        width = canvas_w - unit(12)
+        height = self.chart.winfo_height() - unit(36)
         if width < unit(60) or height < unit(18):
             return
-        colors = ('#694b88', '#437b76', '#876b9e', '#546780', '#906d58', '#5c7567')
-        level_total = sum(row['size'] for row in self.chart_data) or 1
-
-        def tiles(rows, x, y, w, h, index):
-            if len(rows) == 1:
-                row = rows[0]
-                tag = f'tile{index}'
-                self.chart_paths[tag] = row['path']
-                pct = row['size'] / level_total * 100
-                label = Path(row['path']).name or row['path']
-                self.chart_tooltips[tag] = t('chart.tooltip_folder', name=label, size=pretty(row['size']),
-                                             pct=pct, count=row['count'])
-                self.chart.create_rectangle(x, y, x + w, y + h, fill=colors[index % len(colors)],
-                                            outline='white', width=1, tags=(tag, f'{tag}_box'))
-                if w > unit(54) and h > unit(16):
-                    chars = max(3, int((w - unit(12)) / unit(12 if any(ord(char) > 127 for char in label) else 7)))
-                    short = label[:chars - 1] + '…' if len(label) > chars else label
-                    self.chart.create_text(x + unit(6), y + unit(5), text=short, anchor='nw', fill='white',
-                                           font=(font, 9, 'bold'), tags=(tag,))
-                    if w > unit(82) and h > unit(37):
-                        sub = f'{pretty(row["size"])} ({pct:.1f}%)' if w > unit(135) else pretty(row['size'])
-                        self.chart.create_text(x + unit(6), y + unit(22), text=sub, anchor='nw', fill='white',
-                                               font=('Segoe UI', 9), tags=(tag,))
-                return
-            total = sum(row['size'] for row in rows)
-            split = 1
-            left = rows[0]['size']
-            while split < len(rows) - 1 and left + rows[split]['size'] / 2 < total / 2:
-                left += rows[split]['size']
-                split += 1
-            ratio = left / total
-            if w >= h:
-                tiles(rows[:split], x, y, w * ratio, h, index)
-                tiles(rows[split:], x + w * ratio, y, w * (1 - ratio), h, index + split)
-            else:
-                tiles(rows[:split], x, y, w, h * ratio, index)
-                tiles(rows[split:], x, y + h * ratio, w, h * (1 - ratio), index + split)
-
-        tiles(self.chart_data, unit(6), unit(32), width, height, 0)
+        rows = sorted((row for row in self.chart_data if row['size'] > 0), key=lambda row: row['size'], reverse=True)
+        # Same denominator as the table's share column, so tile and row percentages agree.
+        level_total = max(self.chart_parent_total, sum(row['size'] for row in rows)) or 1
+        rects = charts.squarify([row['size'] for row in rows], unit(6), unit(30), width, height)
+        for index, (row, (x, y, w, h)) in enumerate(zip(rows, rects)):
+            if w <= 0 or h <= 0:
+                continue
+            tag = f'tile{index}'
+            pct = row['size'] / level_total * 100
+            label = Path(row['path']).name or row['path']
+            self.chart_paths[tag] = row['path']
+            self.chart_tooltips[tag] = t('chart.tooltip_folder', name=label, size=pretty(row['size']),
+                                         pct=pct, count=row['count'])
+            charts.paint_tile(self.chart, x, y, x + w, y + h, color=charts.PALETTE[index % len(charts.PALETTE)],
+                              title=label, subtitle=f'{pretty(row["size"])} · {pct:.1f}%', tag=tag, font=font,
+                              scale=unit)
 
     def draw_drive_chart(self, font, unit):
         drives_info = []
@@ -2291,6 +2409,11 @@ class App:
 
     def chart_click(self, _):
         tag = self.chart_tag_at_cursor()
+        if tag == 'chart_toggle':
+            self.chart_expanded = not self.chart_expanded
+            self.hide_chart_tooltip()
+            self.draw_chart()
+            return
         if tag in self.chart_paths:
             self.hide_chart_tooltip()
             self.folder = self.chart_paths[tag]

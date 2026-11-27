@@ -20,6 +20,7 @@ GREEN, AMBER, RED = 'green', 'amber', 'red'
 LEGACY_VERDICTS = {'可刪除': GREEN, '看情況': AMBER, '不能刪': RED}
 LEVEL = {GREEN: 'green', AMBER: 'amber', RED: 'red'}
 DAY = 86400
+DAY_NS = DAY * 1_000_000_000
 GIB = 1024 ** 3
 
 
@@ -41,6 +42,7 @@ def db_values(code):
 
 
 FILE_TYPES = {
+    'game': 'ucas utoc ushaderprecache uasset umap upk ba2 bsa esm esp esl vpk rpf ggpk usm bk2 bik cpk wem bnk',
     'video': 'mp4 mkv mov avi wmv m4v webm mts m2ts ts mpg mpeg flv',
     'photo': 'jpg jpeg png gif webp heic heif tiff raw dng cr2 nef arw psd psb ai svg',
     'audio': 'mp3 wav flac aac m4a ogg opus aiff',
@@ -54,6 +56,10 @@ FILE_TYPES = {
     'model': 'gguf safetensors sft pt onnx ckpt pth pak bundle asset unitypackage',
     'log': 'log dmp mdmp etl hdmp',
 }
+TYPE_CODES = ('game', 'video', 'photo', 'audio', 'archive', 'installer', 'vm', 'backup',
+              'db', 'doc', 'code', 'model', 'log', 'cache', 'system', 'other')
+TYPE_CODE_SET = frozenset(TYPE_CODES)
+GAME_EXT = frozenset(f'.{ext}' for ext in FILE_TYPES['game'].split())
 EXTENSIONS = {f'.{ext}': kind for kind, extensions in FILE_TYPES.items() for ext in extensions.split()}
 MEDIA = {'video', 'photo', 'audio', 'doc'}
 MODEL_EXT = {'.safetensors', '.sft', '.ckpt', '.pt', '.pth', '.gguf', '.onnx', '.bin', '.ggml'}
@@ -81,7 +87,7 @@ def comfy_category_label(folder):
 
 
 def type_label(code):
-    return t(f'verdict.type.{code}')
+    return t(f'verdict.type.{code}') if code in TYPE_CODE_SET else code
 
 
 SYSTEM_FILES = {
@@ -90,13 +96,90 @@ SYSTEM_FILES = {
     'hiberfil.sys': ('verdict.sys.hiberfil_what', 'verdict.sys.hiberfil_reason'),
     'memory.dmp': ('verdict.sys.memory_dmp_what', None),
 }
-GAMES = (('steamapps', 'Steam'), ('epic games', 'Epic'), ('xboxgames', 'Xbox'),
-         ('riot games', 'Riot'), ('gog galaxy', 'GOG'), ('ea games', 'EA'),
-         ('ubisoft game launcher', 'Ubisoft'), ('battle.net', 'Battle.net'), ('hoyoplay', 'HoYoPlay'))
+GAMES = (
+    ('steamapps', 'Steam'), ('epic games', 'Epic'), ('xboxgames', 'Xbox'),
+    ('riot games', 'Riot'), ('gog galaxy', 'GOG'), ('ea games', 'EA'),
+    ('origin games', 'EA Origin'), ('ubisoft game launcher', 'Ubisoft'),
+    ('battle.net', 'Battle.net'), ('hoyoplay', 'HoYoPlay'),
+    ('mihoyo launcher', 'miHoYo'), ('rockstar games', 'Rockstar'),
+    ('kuro games', 'Kuro Games'), ('kurogame', 'Kuro Games'),
+    ('gryphlink', 'Gryphline'), ('gryphline', 'Gryphline'),
+    ('hypergryph', 'Hypergryph'), ('wegameapps', 'WeGame'),
+    ('wargaming.net', 'Wargaming'), ('garena', 'Garena'),
+    ('ncsoft', 'NCSOFT'), ('nexon', 'Nexon'), ('pearlabyss', 'Pearl Abyss'),
+)
+GAME_SUBFOLDERS = {
+    'steamapps': ('common',),
+    'hoyoplay': ('games',),
+    'mihoyo launcher': ('games',),
+    'gog galaxy': ('games',),
+    'ubisoft game launcher': ('games',),
+    'kuro games': ('games',),
+    'gryphlink': ('games',),
+    'gryphline': ('games',),
+    'hypergryph': ('games',),
+    'wegameapps': ('rail_apps',),
+}
+STANDALONE_GAMES = frozenset((
+    # miHoYo / HoYoverse (standalone installs without HoYoPlay / miHoYo Launcher)
+    'genshin impact', 'genshin impact game', 'genshinimpact', 'genshinimpact_data',
+    'yuanshen', 'yuanshen_data', '原神',
+    'star rail', 'star rail games', 'honkai star rail', 'honkai_star_rail',
+    'starrail', 'starrail_data', '崩壞：星穹鐵道', '崩坏：星穹鐵道', '崩壞星穹鐵道', '崩坏星穹鐵道',
+    'zenlesszonezero', 'zenless zone zero', 'zenlesszonezero game', 'zenlesszonezero_data',
+    '絕區零', '绝区零',
+    'honkai impact 3', 'honkai impact 3rd', 'bh3', 'bh3_data', '崩壞3', '崩坏3',
+    # Neverness To Everness (異環)
+    'neverness to everness', 'nevernesstoeverness', '異環', '异环',
+    # Wuthering Waves (鳴潮)
+    'wuthering waves', 'wuthering waves game', 'wutheringwaves', '鳴潮', '鸣潮',
+    # Other major standalone PC games
+    'arknights endfield', 'arknights-endfield', 'endfield game', 'endfield_data',
+    '明日方舟：終末地', '明日方舟终末地',
+    'tower of fantasy', 'toweroffantasy', '幻塔',
+    'punishing gray raven', '戰雙帕彌什', '战双帕弥什',
+    'infinity nikki', 'infinitynikki', '無限暖暖', '无限暖暖',
+    'goddess of victory nikke', 'nikke',
+    'snowbreak', 'snowbreak containment zone', '塵白禁區', '尘白禁区',
+    'where winds meet', '燕雲十六聲', '燕云十六声',
+    'black desert', 'black desert online', '黑色沙漠',
+    'final fantasy xiv', 'final fantasy xiv - a realm reborn',
+    'league of legends', 'valorant',
+    'world of warcraft', 'diablo iv', 'overwatch',
+    'path of exile', 'path of exile 2', 'warframe',
+    'escape from tarkov', 'star citizen', 'robertsspaceindustries',
+    'maplestory', 'maple story', 'osu!',
+))
+_NON_GAME_DATA_PREFIXES = (
+    'user_', 'app_', 'test_', 'train_', 'model_', 'raw_', 'temp_', 'cache_', 'log_', 'db_', 'web_',
+)
+_GAME_WRAPPERS = frozenset(('client', 'game', 'windows', 'windowsnoeditor', 'win64', 'binaries'))
+_GAME_GENERIC_ROOTS = frozenset((
+    'program files', 'program files (x86)', 'programdata', 'games',
+    'users', 'appdata', 'local', 'roaming', 'locallow',
+))
+GAME_PATH_HINTS = (
+    tuple(marker for marker, _ in GAMES)
+    + tuple(STANDALONE_GAMES)
+    + (
+        'windowsnoeditor', f'{os.sep}paks', f'{os.sep}patchpaks', f'{os.sep}tagpatchpaks',
+        'streamingassets', 'il2cpp_data', f'_data{os.sep}persistent', f'_data{os.sep}assetbundles',
+    )
+)
 DEPENDENCIES = {'node_modules': 'verdict.dep.node_modules', 'site-packages': 'verdict.dep.site_packages',
                 '.git': 'verdict.dep.git', '.venv': 'verdict.dep.venv', 'venv': 'verdict.dep.venv',
                 'vendor': 'verdict.dep.vendor'}
 CLOUD = ('onedrive', 'dropbox', 'icloud', 'google drive', 'googledrive', 'box')
+
+
+def _standalone_game_title(parts, original, anchor, fallback=''):
+    """Extract a readable game folder name preceding a packaged Unreal/Unity marker."""
+    idx = anchor - 1
+    while idx > 0 and parts[idx] in _GAME_WRAPPERS:
+        idx -= 1
+    if idx >= 0 and parts[idx] not in _GAME_GENERIC_ROOTS:
+        return original[idx + 1]
+    return fallback
 
 
 def normal(path):
@@ -112,6 +195,7 @@ class Judge:
         env = os.environ
         home = Path.home()
         self.now = time.time()
+        self.now_ns = int(self.now * 1_000_000_000)
         self.windows = normal(env.get('WINDIR', r'C:\Windows'))
         self.red_roots = [(normal(env[key]), t(label_key)) for key, label_key in (
             ('WINDIR', 'verdict.root.windir'), ('ProgramFiles', 'verdict.root.program_files'),
@@ -134,7 +218,64 @@ class Judge:
             bucket = self.green_roots if target.safety == cleaners.SAFE else self.amber_roots
             for path, _ in cleaners.resolve(target):
                 bucket.append((normal(path), target))
-        self.folder = lru_cache(maxsize=4096)(self._folder)
+        self.folder = lru_cache(maxsize=16384)(self._folder)
+
+        # Pre-cache static translation strings for hot-path judge() calls.
+        self._t_red_reason = t('verdict.red_reason')
+        self._t_game_reason = t('verdict.game_reason')
+        self._t_appdata_what = t('verdict.appdata_what')
+        self._t_appdata_reason = t('verdict.appdata_reason')
+        self._t_fallback_reason = t('verdict.fallback_reason')
+        self._t_other_label = type_label('other')
+        self._t_cloud_suffix = t('verdict.cloud_suffix')
+        self._t_media_reason = t('verdict.personal_media_reason')
+        self._t_archive_reason = t('verdict.archive_reason')
+        self._t_db_reason = t('verdict.db_reason')
+        self._t_dep_reason = t('verdict.dep_reason')
+        self._t_build_what = t('verdict.build_what')
+        self._t_build_reason = t('verdict.build_reason')
+        self._t_pycache_what = t('verdict.pycache_what')
+        self._t_pycache_reason = t('verdict.pycache_reason')
+        self._t_dmp_what = t('verdict.dmp_what')
+        self._t_dmp_reason = t('verdict.dmp_reason')
+        self._t_tmp_what = t('verdict.tmp_what')
+        self._t_tmp_reason = t('verdict.tmp_reason')
+        self._t_log_what = t('verdict.log_what')
+        self._t_log_reason = t('verdict.log_reason')
+        self._t_installer_what = t('verdict.installer_what')
+        self._t_installer_reason = t('verdict.installer_reason')
+        self._t_backup_what = t('verdict.backup_what')
+        self._t_backup_reason = t('verdict.backup_reason')
+        self._t_ai_model_what = t('verdict.ai_model_what')
+        self._t_ai_model_reason = t('verdict.ai_model_reason')
+        self._t_vm_what = t('verdict.vm_what')
+        self._t_vm_reason = t('verdict.vm_reason')
+        self._t_docker_what = t('verdict.docker_what')
+        self._t_docker_reason = t('verdict.docker_reason')
+        self._t_wsl_what = t('verdict.wsl_what')
+        self._t_wsl_reason = t('verdict.wsl_reason')
+        self._t_outlook_what = t('verdict.outlook_what')
+        self._t_outlook_pst_reason = t('verdict.outlook_pst_reason')
+        self._t_outlook_ost_reason = t('verdict.outlook_ost_reason')
+        self._t_ollama_what = t('verdict.ollama_what')
+        self._t_ollama_reason = t('verdict.ollama_reason')
+        self._t_lmstudio_what = t('verdict.lmstudio_what')
+        self._t_lmstudio_reason = t('verdict.lmstudio_reason')
+        self._t_comfy_temp_what = t('verdict.comfy_temp_what')
+        self._t_comfy_temp_reason = t('verdict.comfy_temp_reason')
+        self._t_comfy_output_what = t('verdict.comfy_output_what')
+        self._t_comfy_output_reason = t('verdict.comfy_output_reason')
+        self._t_dl_installer_old = t('verdict.dl_installer_old')
+        self._t_dl_archive_old = t('verdict.dl_archive_old')
+        self._t_dl_installer_new = t('verdict.dl_installer_new')
+        self._t_dl_archive_new = t('verdict.dl_archive_new')
+        self._t_dl_new_reason = t('verdict.dl_new_reason')
+        self._t_game_file_reason = t('verdict.game_file_reason')
+        self._t_personal = {
+            k: t(f'verdict.personal.{k}')
+            for k in ('documents', 'desktop', 'videos', 'pictures', 'music', 'downloads')
+        }
+        self._t_type_labels = {c: t(f'verdict.type.{c}') for c in TYPE_CODES}
 
     def _folder(self, folder):
         """Facts about a folder that are the same for every file inside it."""
@@ -168,8 +309,9 @@ class Judge:
             if part in DEPENDENCIES and 'dependency' not in info:
                 info['dependency'] = t(DEPENDENCIES[part])
             for marker, platform in GAMES:
-                if part == marker and 'game' not in info:
-                    skip = 2 if marker == 'steamapps' and parts[index + 1:index + 2] == ('common',) else 1
+                if part == marker and 'game' not in info and 'appdata' not in parts and not info.get('appdata'):
+                    subfolders = GAME_SUBFOLDERS.get(marker, ())
+                    skip = 2 if subfolders and parts[index + 1:index + 2] in tuple((s,) for s in subfolders) else 1
                     position = index + 1 + skip
                     title = original[position] if position < len(original) else ''
                     info['game'] = t('verdict.game_titled', platform=platform, title=title) if title else t('verdict.game', platform=platform)
@@ -193,92 +335,125 @@ class Judge:
                 info['ollama'] = True
             if part in ('.lmstudio', 'lm-studio', 'lmstudio-community'):
                 info['lmstudio'] = True
+        if 'game' not in info and 'appdata' not in parts and 'programdata' not in parts and not info.get('appdata') and not info.get('personal'):
+            standalone_title = None
+            for index, part in enumerate(parts):
+                if part in STANDALONE_GAMES:
+                    raw_title = original[index + 1]
+                    standalone_title = raw_title[:-5] if part.endswith('_data') else raw_title
+                    break
+            if standalone_title is None and 'stagedbuilds' not in parts:
+                if 'windowsnoeditor' in parts:
+                    standalone_title = _standalone_game_title(parts, original, parts.index('windowsnoeditor'))
+                else:
+                    for index in range(1, len(parts)):
+                        if parts[index] in ('paks', 'patchpaks', 'tagpatchpaks') and (
+                                parts[index - 1] == 'content' or 'saved' in parts[:index]):
+                            anchor = index - 1 if parts[index - 1] == 'content' else parts.index('saved')
+                            standalone_title = _standalone_game_title(parts, original, anchor)
+                            break
+                    else:
+                        for index in range(len(parts) - 1):
+                            if (parts[index].endswith('_data')
+                                    and not parts[index].startswith(_NON_GAME_DATA_PREFIXES)
+                                    and parts[index + 1] in ('streamingassets', 'il2cpp_data', 'persistent', 'assetbundles')):
+                                fallback = original[index + 1][:-5]
+                                standalone_title = _standalone_game_title(parts, original, index, fallback=fallback)
+                                break
+            if standalone_title is not None:
+                info['game'] = (t('verdict.game_standalone_titled', title=standalone_title)
+                                if standalone_title else t('verdict.game_standalone'))
         return info
 
-    def judge(self, path, meta, folder=None, name=None, ext=None):
+    def judge(self, path, meta, folder=None, name=None, ext=None, *, lower=None, info=None):
         """Return (kind, what, verdict, reason)."""
         path = os.fspath(path)
         name = name or os.path.basename(path)
-        lower = name.lower()
+        lower = name.lower() if lower is None else lower
         ext = os.path.splitext(lower)[1] if ext is None else ext
         kind_code = EXTENSIONS.get(ext, 'other')
-        kind = type_label(kind_code)
-        info = self.folder(folder or os.path.dirname(path))
+        kind = kind_code
+        if info is None:
+            info = self.folder(folder or os.path.dirname(path))
         parts = info['parts']
-        age = (self.now - meta.st_mtime) / DAY
+        mtime_ns = getattr(meta, 'st_mtime_ns', None)
+        age = (self.now_ns - mtime_ns) / DAY_NS if mtime_ns is not None else (self.now - meta.st_mtime) / DAY
         size = meta.st_size
 
         if lower in SYSTEM_FILES and len(parts) <= 1:
             what_key, reason_key = SYSTEM_FILES[lower]
             if lower == 'memory.dmp':
-                return type_label('log'), t(what_key), GREEN, t('verdict.sys.memory_dmp_reason')
-            return type_label('system'), t(what_key), RED, t(reason_key)
+                return 'log', t(what_key), GREEN, t('verdict.sys.memory_dmp_reason')
+            return 'system', t(what_key), RED, t(reason_key)
         if ext in ('.vhdx', '.vhd', '.avhdx') and 'docker' in parts:
-            return kind, t('verdict.docker_what'), RED, t('verdict.docker_reason')
+            return kind, self._t_docker_what, RED, self._t_docker_reason
         if ext in ('.vhdx', '.vhd') and lower == 'ext4.vhdx':
-            return kind, t('verdict.wsl_what'), RED, t('verdict.wsl_reason')
+            return kind, self._t_wsl_what, RED, self._t_wsl_reason
         if kind_code == 'vm':
-            return kind, t('verdict.vm_what'), RED, t('verdict.vm_reason')
+            return kind, self._t_vm_what, RED, self._t_vm_reason
         if ext in ('.pst', '.ost'):
-            return kind, t('verdict.outlook_what'), RED if ext == '.pst' else AMBER, (
-                t('verdict.outlook_pst_reason') if ext == '.pst' else t('verdict.outlook_ost_reason'))
+            return kind, self._t_outlook_what, RED if ext == '.pst' else AMBER, (
+                self._t_outlook_pst_reason if ext == '.pst' else self._t_outlook_ost_reason)
 
         if 'hf' in info:
             kind_label, repo = info['hf']
-            return type_label('model'), t('verdict.hf_what', kind=kind_label, repo=repo), AMBER, t(
+            return 'model', t('verdict.hf_what', kind=kind_label, repo=repo), AMBER, t(
                 'verdict.hf_reason', repo=repo, kind=kind_label)
         if info.get('ollama'):
-            return type_label('model'), t('verdict.ollama_what'), AMBER, t('verdict.ollama_reason')
+            return 'model', self._t_ollama_what, AMBER, self._t_ollama_reason
         if 'cache' in info:
             v, target = info['cache']
-            return type_label('cache'), target.name, v, t('verdict.cache_reason', note=target.note)
+            return 'cache', target.name, v, t('verdict.cache_reason', note=target.note)
         if info.get('comfy') == 'temp':
-            return kind, t('verdict.comfy_temp_what'), GREEN, t('verdict.comfy_temp_reason')
+            return kind, self._t_comfy_temp_what, GREEN, self._t_comfy_temp_reason
         if info.get('comfy') == 'output':
-            return kind, t('verdict.comfy_output_what'), AMBER, t('verdict.comfy_output_reason')
+            return kind, self._t_comfy_output_what, AMBER, self._t_comfy_output_reason
         if 'model_category' in info and (ext in MODEL_EXT or kind_code == 'model'):
-            return type_label('model'), t('verdict.ai_model_cat_what', cat=info['model_category']), AMBER, t('verdict.ai_model_cat_reason')
+            return 'model', t('verdict.ai_model_cat_what', cat=info['model_category']), AMBER, t('verdict.ai_model_cat_reason')
         if info.get('lmstudio') and ext in MODEL_EXT:
-            return type_label('model'), t('verdict.lmstudio_what'), AMBER, t('verdict.lmstudio_reason')
-        if 'pycache' in info or ext in ('.pyc', '.pyo'):
-            return type_label('code'), t('verdict.pycache_what'), GREEN, t('verdict.pycache_reason')
-        if 'dependency' in info:
-            return kind, t('verdict.dep_what', dep=info['dependency']), RED, t('verdict.dep_reason')
+            return 'model', self._t_lmstudio_what, AMBER, self._t_lmstudio_reason
         if 'game' in info:
-            return kind, info['game'], RED, t('verdict.game_reason')
+            return 'game', info['game'], RED, self._t_game_reason
+        if 'pycache' in info or ext in ('.pyc', '.pyo'):
+            return 'code', self._t_pycache_what, GREEN, self._t_pycache_reason
+        if 'dependency' in info:
+            return kind, t('verdict.dep_what', dep=info['dependency']), RED, self._t_dep_reason
         if 'red' in info:
-            return kind, info['red'], RED, t('verdict.red_reason')
+            return kind, info['red'], RED, self._t_red_reason
         if ext in ('.dmp', '.mdmp', '.hdmp'):
-            return type_label('log'), t('verdict.dmp_what'), GREEN, t('verdict.dmp_reason')
+            return 'log', self._t_dmp_what, GREEN, self._t_dmp_reason
         if ext in BUILD_EXT or 'build' in info and ext in ('.dll', '.exe', '.lib', '.a', '.so', '.jar', '.class', '.map'):
-            return type_label('code'), t('verdict.build_what'), GREEN, t('verdict.build_reason')
+            return 'code', self._t_build_what, GREEN, self._t_build_reason
         if (ext in ('.tmp', '.temp') or lower.startswith('~$')) and age > 7:
-            return type_label('cache'), t('verdict.tmp_what'), GREEN, t('verdict.tmp_reason')
+            return 'cache', self._t_tmp_what, GREEN, self._t_tmp_reason
         if ext in ('.log', '.etl') and size >= 50 * 1024 ** 2:
-            return type_label('log'), t('verdict.log_what'), GREEN, t('verdict.log_reason')
+            return 'log', self._t_log_what, GREEN, self._t_log_reason
         if info.get('appdata'):
-            return kind, t('verdict.appdata_what'), RED, t('verdict.appdata_reason')
+            return kind, self._t_appdata_what, RED, self._t_appdata_reason
         if info.get('personal') == 'downloads' and kind_code in ('installer', 'archive'):
             if age > 30:
-                what_key = 'verdict.dl_installer_old' if kind_code == 'installer' else 'verdict.dl_archive_old'
-                return kind, t(what_key), GREEN, t('verdict.dl_old_reason', days=int(age))
-            what_key = 'verdict.dl_installer_new' if kind_code == 'installer' else 'verdict.dl_archive_new'
-            return kind, t(what_key), AMBER, t('verdict.dl_new_reason')
+                what = self._t_dl_installer_old if kind_code == 'installer' else self._t_dl_archive_old
+                return kind, what, GREEN, t('verdict.dl_old_reason', days=int(age))
+            what = self._t_dl_installer_new if kind_code == 'installer' else self._t_dl_archive_new
+            return kind, what, AMBER, self._t_dl_new_reason
         if ext in MODEL_EXT and size >= 100 * 1024 ** 2:
-            return type_label('model'), t('verdict.ai_model_what'), AMBER, t('verdict.ai_model_reason')
+            return 'model', self._t_ai_model_what, AMBER, self._t_ai_model_reason
         if ext in ('.iso', '.img') or kind_code == 'installer' and ext != '.exe':
-            return kind, t('verdict.installer_what'), AMBER, t('verdict.installer_reason')
+            return kind, self._t_installer_what, AMBER, self._t_installer_reason
         if kind_code == 'backup':
-            return kind, t('verdict.backup_what'), AMBER, t('verdict.backup_reason')
-        cloud = t('verdict.cloud_suffix') if info['cloud'] else ''
+            return kind, self._t_backup_what, AMBER, self._t_backup_reason
+        cloud = self._t_cloud_suffix if info['cloud'] else ''
+        if kind_code == 'game':
+            return 'game', t('verdict.game_file_what', cloud=cloud), AMBER, self._t_game_file_reason
         if kind_code in MEDIA:
-            return kind, t('verdict.personal_media_what', kind=kind, cloud=cloud), AMBER, t('verdict.personal_media_reason')
+            return kind, t('verdict.personal_media_what', kind=self._t_type_labels.get(kind_code, kind_code), cloud=cloud), AMBER, self._t_media_reason
         if kind_code == 'archive':
-            return kind, t('verdict.archive_what', cloud=cloud), AMBER, t('verdict.archive_reason')
+            return kind, t('verdict.archive_what', cloud=cloud), AMBER, self._t_archive_reason
         if kind_code == 'db':
-            return kind, t('verdict.db_what', cloud=cloud), AMBER, t('verdict.db_reason')
-        location = t(f'verdict.personal.{info["personal"]}') if info.get('personal') else type_label('other')
-        return kind, f'{location}{cloud}', AMBER, t('verdict.fallback_reason')
+            return kind, t('verdict.db_what', cloud=cloud), AMBER, self._t_db_reason
+        personal_key = info.get('personal')
+        location = self._t_personal.get(personal_key, self._t_other_label) if personal_key else self._t_other_label
+        return kind, f'{location}{cloud}', AMBER, self._t_fallback_reason
 
 
 def describe(what, v):

@@ -25,9 +25,15 @@ UNAVAILABLE = REPARSE | 0x1000 | 0x40000 | 0x400000
 REF_MASK = (1 << 48) - 1
 ROOT_RECORD = 5
 BLOCK = 4 * 1024 * 1024
-MAX_RECORDS = 3_000_000
+MAX_RECORDS = 20_000_000
 INVALID_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f\ud800-\udfff]')
 RESERVED_NAME = re.compile(r'^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$', re.I)
+_RESERVED_BASES = frozenset({
+    'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$',
+    *(f'COM{i}' for i in range(1, 10)),
+    *(f'LPT{i}' for i in range(1, 10)),
+    'COM¹', 'COM²', 'COM³', 'LPT¹', 'LPT²', 'LPT³',
+})
 
 
 class UnsupportedMft(ValueError):
@@ -192,7 +198,18 @@ def parse_record(raw, sector, number):
     require(sequence != 0, t('ntfs.err.no_seq'))
     base = unpack_from('<Q', fixed, 32)[0]
     record = Record(number | (sequence << 48), bool(fixed[22] & 2), [], None, None, False, False)
-    for kind, form, named, attr in attributes(fixed):
+    view = memoryview(fixed)
+    offset, _, used = unpack_from('<HHI', fixed, 20)
+    require(24 <= offset < used <= len(fixed), t('ntfs.err.bad_attr_bounds'))
+    while offset + 4 <= used:
+        kind = unpack_from('<I', fixed, offset)[0]
+        if kind == 0xffffffff:
+            return record, base
+        require(offset + 16 <= used, t('ntfs.err.bad_attr_header'))
+        length, form, named = unpack_from('<IBB', fixed, offset + 4)
+        require(form <= 1 and length >= (64 if form else 24) and length % 8 == 0
+                and offset + length <= used, t('ntfs.err.bad_attr_len'))
+        attr = view[offset:offset + length]
         if kind == 0x10 and not form:
             value = resident(attr)
             require(len(value) >= 36, t('ntfs.err.bad_times'))
@@ -216,7 +233,8 @@ def parse_record(raw, sector, number):
             if not form:
                 value = resident(attr)
                 record.tag = unpack_from('<I', value)[0] if len(value) >= 4 else 0
-    return record, base
+        offset += length
+    raise UnsupportedMft(t('ntfs.err.no_attr_end'))
 
 
 @dataclass(slots=True)
@@ -290,7 +308,7 @@ def build_index(root, reader, cancel, progress):
             if parent & REF_MASK < 16 and parent & REF_MASK != ROOT_RECORD:
                 continue
             require(bool(name) and not name.endswith(('.', ' ')) and not INVALID_NAME.search(name)
-                    and not RESERVED_NAME.fullmatch(name.split('.', 1)[0].rstrip()), t('ntfs.err.unsafe_name'))
+                    and name.split('.', 1)[0].rstrip().upper() not in _RESERVED_BASES, t('ntfs.err.unsafe_name'))
             children[parent].append((record.reference, name, meta))
 
     processed = 0
@@ -303,9 +321,10 @@ def build_index(root, reader, cancel, progress):
             chunk = min(remaining, BLOCK)
             data = tail + read(offset, chunk)
             end = len(data) // size * size
+            view = memoryview(data)
             for start in range(0, end, size):
                 if number == ROOT_RECORD or number >= 16:
-                    record, base = parse_record(data[start:start + size], sector, number)
+                    record, base = parse_record(view[start:start + size], sector, number)
                     if record is not None:
                         if number == ROOT_RECORD:
                             require(record.directory and not base, t('ntfs.err.no_root'))
