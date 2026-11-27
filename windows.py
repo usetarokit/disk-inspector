@@ -63,6 +63,19 @@ def drives():
             for kind in [kernel.GetDriveTypeW(ct.c_wchar_p(root))] if kind in (2, 3)]
 
 
+def volume_label(root):
+    """Return the volume label of a drive root (e.g. 'Windows'), or '' if none/unreadable."""
+    try:
+        name_buf = ct.create_unicode_buffer(261)
+        if ct.windll.kernel32.GetVolumeInformationW(
+            ct.c_wchar_p(root), name_buf, len(name_buf), None, None, None, None, 0
+        ):
+            return name_buf.value.strip()
+    except (AttributeError, OSError):
+        pass
+    return ''
+
+
 def downloads_folder():
     """The user's real Downloads folder, which may have been moved to another drive."""
     try:

@@ -32,51 +32,16 @@ import windows
 BG, PANEL, LINE = '#f7f5f9', '#ffffff', '#ded8e5'
 NAV, NAV_HOVER, ACCENT = '#302639', '#493955', '#694b88'
 INK, MUTED, PALE = '#30263b', '#685e72', '#efe8f6'
-FONT = i18n.ui_font()
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
-APP_TITLE = t('app.title')
-TAGLINE = t('app.tagline')
 VERSION = '0.2.2'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = i18n.resource_path('assets')
 PAGE = 250
-MODES = {
-    'overview': (t('mode.overview.title'), t('mode.overview.subtitle')),
-    'growth': (t('mode.growth.title'), t('mode.growth.subtitle')),
-    'plan': (t('mode.plan.title'), t('mode.plan.subtitle')),
-    'large': (t('mode.large.title'), t('mode.large.subtitle')),
-    'models': (t('mode.models.title'), t('mode.models.subtitle')),
-    'dupes': (t('mode.dupes.title'), t('mode.dupes.subtitle')),
-    'types': (t('mode.types.title'), t('mode.types.subtitle')),
-    'age': (t('mode.age.title'), t('mode.age.subtitle')),
-    'old': (t('mode.old.title'), t('mode.old.subtitle')),
-    'downloads': (t('mode.downloads.title'), t('mode.downloads.subtitle')),
-    'all': (t('mode.all.title'), t('mode.all.subtitle')),
-    'issues': (t('mode.issues.title'), t('mode.issues.subtitle')),
-}
-PAGES = {'quick': t('nav.quick'), 'projects': t('nav.projects'), 'ai': t('nav.ai'), 'about': t('nav.about')}
-NAVIGATION = ((t('nav.section.clean'), ('quick', 'projects', 'ai', 'models')),
-              (t('nav.section.analyze'), ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')))
+PAGE_KEYS = {'quick', 'projects', 'ai', 'about'}
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
                   verdict.RED: ('#8b1d1d', '#fdeceb')}
-VERDICT_FILTER_OPTIONS = (
-    ('all', t('filter.all')),
-    (verdict.GREEN, t('filter.only_green')),
-    (verdict.AMBER, t('filter.only_amber')),
-    (verdict.RED, t('filter.only_red')),
-)
-VERDICT_LABEL_TO_CODE = {label: code for code, label in VERDICT_FILTER_OPTIONS}
-MODEL_FILTER_OPTIONS = (
-    ('all', t('filter.models_all')),
-    (comfy.STATUS_DIRECT, t('comfy.status.direct')),
-    (comfy.STATUS_AMBIGUOUS, t('comfy.status.ambiguous')),
-    (comfy.STATUS_UNUSED, t('comfy.status.unused')),
-    (comfy.STATUS_MISSING, t('comfy.status.missing')),
-    (comfy.STATUS_NO_WORKFLOWS, t('comfy.status.no_workflows')),
-)
-MODEL_LABEL_TO_CODE = {label: code for code, label in MODEL_FILTER_OPTIONS}
 # ComfyUI reference status -> verdict colour: unused models are the deletion candidates.
 MODEL_COLORS = {
     comfy.STATUS_UNUSED: verdict.GREEN,
@@ -85,14 +50,110 @@ MODEL_COLORS = {
     comfy.STATUS_DIRECT: verdict.RED,
     comfy.STATUS_MISSING: verdict.AMBER,
 }
-FILE_COLUMNS = [('name', t('col.name'), 240), ('size', t('col.size'), 88), ('what', t('col.what'), 250),
-                ('advice', t('col.advice'), 92), ('mtime', t('col.mtime'), 96), ('folder', t('col.folder'), 330)]
-AGE_LABELS = (t('age.lt_30'), t('age.30_89'), t('age.90_364'), t('age.gte_365'))
-SCOPE_ALL = t('scope.all_fixed')
-SCOPE_CUSTOM = t('scope.custom_folder')
-LANGUAGE_OPTIONS = [('auto', t('lang.auto')), *i18n.SUPPORTED_LOCALES]
-LANGUAGE_CODE_TO_LABEL = dict(LANGUAGE_OPTIONS)
-LANGUAGE_LABEL_TO_CODE = {label: code for code, label in LANGUAGE_OPTIONS}
+
+
+def ui_font():
+    return i18n.ui_font()
+
+
+def app_title():
+    return t('app.title')
+
+
+def app_tagline():
+    return t('app.tagline')
+
+
+def modes():
+    return {
+        'overview': (t('mode.overview.title'), t('mode.overview.subtitle')),
+        'growth': (t('mode.growth.title'), t('mode.growth.subtitle')),
+        'plan': (t('mode.plan.title'), t('mode.plan.subtitle')),
+        'large': (t('mode.large.title'), t('mode.large.subtitle')),
+        'models': (t('mode.models.title'), t('mode.models.subtitle')),
+        'dupes': (t('mode.dupes.title'), t('mode.dupes.subtitle')),
+        'types': (t('mode.types.title'), t('mode.types.subtitle')),
+        'age': (t('mode.age.title'), t('mode.age.subtitle')),
+        'old': (t('mode.old.title'), t('mode.old.subtitle')),
+        'downloads': (t('mode.downloads.title'), t('mode.downloads.subtitle')),
+        'all': (t('mode.all.title'), t('mode.all.subtitle')),
+        'issues': (t('mode.issues.title'), t('mode.issues.subtitle')),
+    }
+
+
+def page_titles():
+    return {'quick': t('nav.quick'), 'projects': t('nav.projects'), 'ai': t('nav.ai'), 'about': t('nav.about')}
+
+
+def navigation():
+    return (
+        (t('nav.section.clean'), ('quick', 'projects', 'ai', 'models')),
+        (t('nav.section.analyze'), ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')),
+    )
+
+
+def verdict_filter_options():
+    return (
+        ('all', t('filter.all')),
+        (verdict.GREEN, t('filter.only_green')),
+        (verdict.AMBER, t('filter.only_amber')),
+        (verdict.RED, t('filter.only_red')),
+    )
+
+
+def model_filter_options():
+    return (
+        ('all', t('filter.models_all')),
+        (comfy.STATUS_DIRECT, t('comfy.status.direct')),
+        (comfy.STATUS_AMBIGUOUS, t('comfy.status.ambiguous')),
+        (comfy.STATUS_UNUSED, t('comfy.status.unused')),
+        (comfy.STATUS_MISSING, t('comfy.status.missing')),
+        (comfy.STATUS_NO_WORKFLOWS, t('comfy.status.no_workflows')),
+    )
+
+
+def file_columns():
+    return [
+        ('name', t('col.name'), 240), ('size', t('col.size'), 88), ('what', t('col.what'), 250),
+        ('advice', t('col.advice'), 92), ('mtime', t('col.mtime'), 96), ('folder', t('col.folder'), 330),
+    ]
+
+
+def age_labels():
+    return (t('age.lt_30'), t('age.30_89'), t('age.90_364'), t('age.gte_365'))
+
+
+def scope_all():
+    return t('scope.all_fixed')
+
+
+def scope_custom():
+    return t('scope.custom_folder')
+
+
+def language_options():
+    return [('auto', t('lang.auto')), *i18n.SUPPORTED_LOCALES]
+
+
+def is_drive_root(path):
+    if not path:
+        return False
+    drive, tail = os.path.splitdrive(path)
+    return bool(drive) and tail in ('\\', '/', '')
+
+
+def usage_bar(ratio, width=10):
+    ratio = max(0.0, min(1.0, ratio))
+    filled = round(ratio * width)
+    return f"{'█' * filled}{'░' * (width - filled)}  {ratio * 100:5.1f}%"
+
+
+def usage_color(ratio):
+    if ratio >= 0.90:
+        return '#c83737'
+    if ratio >= 0.75:
+        return '#c97a16'
+    return ACCENT
 
 
 def pretty(size):
@@ -133,9 +194,10 @@ def logo(widget, name, size):
 
 
 def show_splash(root):
+    font = ui_font()
     splash = tk.Toplevel(root)
     splash.withdraw()
-    splash.title(APP_TITLE)
+    splash.title(app_title())
     splash.overrideredirect(True)
     paper, purple = '#faf6f2', '#654a91'
     surface = tk.Frame(splash, bg=paper, highlightbackground='#cfc0dd', highlightthickness=1)
@@ -144,9 +206,9 @@ def show_splash(root):
     splash.artwork = logo(splash, 'disk-inspector.png', 120)
     tk.Label(surface, image=splash.artwork, bg=paper, bd=0).pack(pady=(px(root, 30), px(root, 10)))
     tk.Label(surface, text='TaroKit', bg=paper, fg=purple, font=('Segoe UI', 13, 'bold')).pack()
-    tk.Label(surface, text=t('app.brand_name'), bg=paper, fg='#30223f', font=(FONT, 22, 'bold')).pack(padx=px(root, 24))
-    tk.Label(surface, text=TAGLINE, bg=paper, fg=purple, font=(FONT, 11, 'bold')).pack(pady=(px(root, 6), 0))
-    tk.Label(surface, text=t('app.splash_starting'), bg=paper, fg='#665874', font=(FONT, 10)).pack(pady=(px(root, 12), px(root, 24)))
+    tk.Label(surface, text=t('app.brand_name'), bg=paper, fg='#30223f', font=(font, 22, 'bold')).pack(padx=px(root, 24))
+    tk.Label(surface, text=app_tagline(), bg=paper, fg=purple, font=(font, 11, 'bold')).pack(pady=(px(root, 6), 0))
+    tk.Label(surface, text=t('app.splash_starting'), bg=paper, fg='#665874', font=(font, 10)).pack(pady=(px(root, 12), px(root, 24)))
     splash.update_idletasks()
     width = max(px(root, 420), splash.winfo_reqwidth())
     height = splash.winfo_reqheight()
@@ -186,9 +248,10 @@ class AboutPage:
     """Shown in the content area instead of a separate window."""
 
     def __init__(self, parent, app):
+        font = ui_font()
         self.frame = tk.Frame(parent, bg=BG)
         unit = lambda size: px(app.root, size)
-        tk.Label(self.frame, text=t('about.title'), bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w').pack(fill='x')
+        tk.Label(self.frame, text=t('about.title'), bg=BG, fg=INK, font=(font, TITLE, 'bold'), anchor='w').pack(fill='x')
         card = tk.Frame(self.frame, bg=PANEL, highlightbackground=LINE, highlightthickness=1, padx=unit(24), pady=unit(20))
         card.pack(fill='x', pady=(unit(10), 0))
         head = tk.Frame(card, bg=PANEL)
@@ -197,22 +260,22 @@ class AboutPage:
         tk.Label(head, image=self.artwork, bg=PANEL, bd=0).pack(side='left', padx=(0, unit(16)))
         text = tk.Frame(head, bg=PANEL)
         text.pack(side='left', fill='x', expand=True)
-        tk.Label(text, text=APP_TITLE, bg=PANEL, fg=INK, font=(FONT, 13, 'bold'), anchor='w').pack(fill='x')
-        tk.Label(text, text=TAGLINE, bg=PANEL, fg='#654a91', font=(FONT, BODY, 'bold'), anchor='w').pack(fill='x', pady=(unit(2), 0))
-        tk.Label(text, text=t('app.version', version=VERSION), bg=PANEL, fg=MUTED, font=(FONT, BODY), anchor='w').pack(fill='x', pady=(unit(2), 0))
+        tk.Label(text, text=app_title(), bg=PANEL, fg=INK, font=(font, 13, 'bold'), anchor='w').pack(fill='x')
+        tk.Label(text, text=app_tagline(), bg=PANEL, fg='#654a91', font=(font, BODY, 'bold'), anchor='w').pack(fill='x', pady=(unit(2), 0))
+        tk.Label(text, text=t('app.version', version=VERSION), bg=PANEL, fg=MUTED, font=(font, BODY), anchor='w').pack(fill='x', pady=(unit(2), 0))
         details = (
             t('about.desc_1'),
             t('about.desc_2'),
             t('about.desc_3', data_dir=DATA_DIR),
         )
         for line in details:
-            tk.Label(card, text=line, bg=PANEL, fg=INK, font=(FONT, BODY), anchor='w', justify='left',
+            tk.Label(card, text=line, bg=PANEL, fg=INK, font=(font, BODY), anchor='w', justify='left',
                      wraplength=unit(820)).pack(fill='x', pady=(unit(10) if line is details[0] else unit(4), 0))
         lang_row = tk.Frame(card, bg=PANEL)
         lang_row.pack(fill='x', pady=(unit(14), 0))
-        tk.Label(lang_row, text=t('about.language_label'), bg=PANEL, fg=INK, font=(FONT, BODY, 'bold')).pack(side='left', padx=(0, unit(8)))
+        tk.Label(lang_row, text=t('about.language_label'), bg=PANEL, fg=INK, font=(font, BODY, 'bold')).pack(side='left', padx=(0, unit(8)))
         lang_box = ttk.Combobox(lang_row, textvariable=app.language_var, state='readonly', width=24,
-                                values=[label for _, label in LANGUAGE_OPTIONS])
+                                values=[label for _, label in language_options()])
         lang_box.pack(side='left')
         lang_box.bind('<<ComboboxSelected>>', lambda _: app.change_language())
         links = tk.Frame(card, bg=PANEL)
@@ -240,7 +303,7 @@ class App:
         self.model_summary = None
         self.verdict_filter = tk.StringVar(value=t('filter.all'))
         self.large_threshold = tk.StringVar(value='0.5')
-        self.language_var = tk.StringVar(value=LANGUAGE_CODE_TO_LABEL.get(i18n.configured_locale(), t('lang.auto')))
+        self.language_var = tk.StringVar(value=dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
         self.pages = {}
         self.page_count = (None, None)
         self.view_token = 0
@@ -248,12 +311,14 @@ class App:
         self.loading_count = False
         self.download_cache = (None, [])
         self.drive_list = windows.drives()
+        self.volume_labels = {path: windows.volume_label(path) for path, _ in self.drive_list}
         self.cancel = threading.Event()
         self.events = queue.Queue()
         self.job = None
         self.worker = None
         self.closing = False
         self.mode = 'overview'
+        self.active_page = 'quick'
         self.page = 0
         self.sort = ('size', True)
         self.folder = self.file_folder = self.type_filter = self.age_filter = None
@@ -265,7 +330,8 @@ class App:
         self.baseline_info = self.plan_info = None
         self.target = tk.StringVar(value='20')
         self.plan_volume = tk.StringVar(value=next((p for p, f in self.drive_list if f), ''))
-        self.scope = tk.StringVar(value=SCOPE_ALL)
+        self.scope = tk.StringVar(value=scope_all())
+        self.scope_trace_id = None
         self.fast_scan = tk.BooleanVar(value=True)
         self.selected_folder = ''
         self.threshold = tk.StringVar(value='1')
@@ -281,7 +347,10 @@ class App:
         self.nav = {}
         self.chart_data = []
         self.chart_paths = {}
-        self.root.title(f'{APP_TITLE} {VERSION}')
+        self.chart_tooltips = {}
+        self.chart_hover_tag = None
+        self.chart_tooltip_win = None
+        self.root.title(f'{app_title()} {VERSION}')
         self.brand_mark = logo(self.root, 'disk-inspector.png', 40)
         self.root.iconbitmap(default=str(BRAND_ASSETS / 'disk-inspector.ico'))
         width, height = fit_window(root, 1360, 880)
@@ -299,9 +368,10 @@ class App:
         self.root.after(80, self.poll)
 
     def style(self):
+        font = ui_font()
         style = ttk.Style()
         style.theme_use('clam')
-        style.configure('.', font=(FONT, BODY), background=BG, foreground=INK)
+        style.configure('.', font=(font, BODY), background=BG, foreground=INK)
         padding = (px(self.root, 10), px(self.root, 3 if self.short_window else 6))
         style.configure('TButton', background=PANEL, foreground=INK, padding=padding, bordercolor=LINE)
         style.map('TButton', background=[('active', PALE)], foreground=[('disabled', '#8190a6')])
@@ -309,14 +379,16 @@ class App:
         style.map('Primary.TButton', background=[('disabled', '#d4ddec'), ('active', '#51366e')],
                   foreground=[('disabled', MUTED), ('!disabled', 'white')])
         style.configure('Treeview', background=PANEL, fieldbackground=PANEL, bordercolor=LINE,
-                        rowheight=px(self.root, 26), font=(FONT, BODY), foreground=INK)
-        style.configure('Treeview.Heading', background='#eee9f2', foreground=INK, font=(FONT, BODY, 'bold'), padding=5)
+                        rowheight=px(self.root, 26), font=(font, BODY), foreground=INK)
+        style.configure('Treeview.Heading', background='#eee9f2', foreground=INK, font=(font, BODY, 'bold'), padding=5)
         style.map('Treeview', background=[('selected', ACCENT)], foreground=[('selected', 'white')])
         style.configure('Horizontal.TProgressbar', troughcolor='#e8e0ee', background=ACCENT, bordercolor=BG)
 
     def build(self):
+        font = ui_font()
         unit = lambda size: px(self.root, size)
         side = tk.Frame(self.root, bg=NAV, width=unit(206))
+        self.side = side
         side.pack(side='left', fill='y')
         side.pack_propagate(False)
         brand = tk.Frame(side, bg=NAV)
@@ -325,13 +397,13 @@ class App:
         brand_text = tk.Frame(brand, bg=NAV)
         brand_text.pack(side='left', fill='x', expand=True)
         tk.Label(brand_text, text='TaroKit', bg=NAV, fg='#c9b6e7', font=('Segoe UI', 9, 'bold'), anchor='w').pack(fill='x')
-        tk.Label(brand_text, text=t('app.brand_sidebar'), bg=NAV, fg='white', font=(FONT, 13, 'bold'), anchor='w', justify='left').pack(fill='x')
-        tk.Label(side, text=TAGLINE, bg=NAV, fg='#c9b6e7', font=(FONT, 9), anchor='w').pack(fill='x', padx=unit(18), pady=(0, unit(8)))
+        tk.Label(brand_text, text=t('app.brand_sidebar'), bg=NAV, fg='white', font=(font, 13, 'bold'), anchor='w', justify='left').pack(fill='x')
+        tk.Label(side, text=app_tagline(), bg=NAV, fg='#c9b6e7', font=(font, 9), anchor='w').pack(fill='x', padx=unit(18), pady=(0, unit(8)))
         button(side, t('nav.windows_storage'), lambda: self.shell('ms-settings:storagesense')).pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(12)))
         button(side, t('nav.open_recycle_bin'), lambda: self.shell('shell:RecycleBinFolder')).pack(side='bottom', fill='x', padx=unit(12), pady=unit(7))
         button(side, t('nav.about_ver', version=VERSION), self.about).pack(side='bottom', fill='x', padx=unit(12))
         lang_box = ttk.Combobox(side, textvariable=self.language_var, state='readonly',
-                                values=[label for _, label in LANGUAGE_OPTIONS])
+                                values=[label for _, label in language_options()])
         lang_box.pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(7)))
         lang_box.bind('<<ComboboxSelected>>', lambda _: self.change_language())
         nav_area = tk.Frame(side, bg=NAV)
@@ -361,15 +433,17 @@ class App:
         nav_items.bind('<Configure>', update_navigation)
         for widget in (nav_canvas, nav_items):
             widget.bind('<MouseWheel>', scroll_navigation)
-        for section, keys in NAVIGATION:
-            header = tk.Label(nav_items, text=section, bg=NAV, fg='#c0adcc', font=(FONT, 9), anchor='w')
+        p_titles = page_titles()
+        m_titles = modes()
+        for section, keys in navigation():
+            header = tk.Label(nav_items, text=section, bg=NAV, fg='#c0adcc', font=(font, 9), anchor='w')
             header.pack(fill='x', padx=unit(16), pady=(unit(10), unit(2)))
             header.bind('<MouseWheel>', scroll_navigation)
             for key in keys:
-                title = PAGES.get(key) or MODES[key][0]
+                title = p_titles.get(key) or m_titles[key][0]
                 item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#f0eaf5',
                                  bd=0, relief='flat', activebackground=NAV_HOVER, activeforeground='white',
-                                 font=(FONT, 10, 'bold'), command=lambda mode=key: self.show(mode))
+                                 font=(font, 10, 'bold'), command=lambda mode=key: self.show(mode))
                 item.pack(fill='x', padx=unit(10), ipady=unit(4), pady=1)
                 item.bind('<MouseWheel>', scroll_navigation)
                 self.nav[key] = item
@@ -383,7 +457,7 @@ class App:
         top.pack(fill='x')
         ttk.Label(top, text=t('scope.label')).pack(side='left', padx=(0, 8))
         ttk.Combobox(top, textvariable=self.scope, state='readonly', width=24,
-                     values=[SCOPE_ALL, *[path for path, _ in self.drive_list], SCOPE_CUSTOM]).pack(side='left')
+                     values=[scope_all(), *[path for path, _ in self.drive_list], scope_custom()]).pack(side='left')
         button(top, t('scope.choose_folder'), self.choose_folder).pack(side='left', padx=6)
         self.scan_button = button(top, t('btn.start_scan'), self.start_scan, True)
         self.scan_button.pack(side='left', padx=3)
@@ -396,7 +470,12 @@ class App:
         self.fast_check.pack(side='right', padx=(unit(8), 0))
         self.scope_path = ttk.Label(scope_info, foreground=MUTED, wraplength=unit(640))
         self.scope_path.pack(side='left', fill='x', expand=True)
-        self.scope.trace_add('write', lambda *_: self.update_scope())
+        if self.scope_trace_id is not None:
+            try:
+                self.scope.trace_remove('write', self.scope_trace_id)
+            except tk.TclError:
+                pass
+        self.scope_trace_id = self.scope.trace_add('write', lambda *_: self.update_scope())
         self.update_scope()
 
         cards = tk.Frame(main, bg=BG)
@@ -406,15 +485,15 @@ class App:
                             padx=unit(12), pady=unit(3 if self.short_window else 7))
             card.grid(row=0, column=index, sticky='nsew', padx=(0, 7 if index < 3 else 0))
             cards.columnconfigure(index, weight=1, uniform='card')
-            tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=(FONT, 8), anchor='w').pack(fill='x')
+            tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=(font, 8), anchor='w').pack(fill='x')
             tk.Label(card, textvariable=self.metrics[index], bg=PANEL, fg=ACCENT, font=('Segoe UI', 15, 'bold'), anchor='w').pack(fill='x')
 
         heading = ttk.Frame(main)
         heading.pack(fill='x')
-        self.title = tk.Label(heading, bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w')
+        self.title = tk.Label(heading, bg=BG, fg=INK, font=(font, TITLE, 'bold'), anchor='w')
         self.title.pack(side='left')
-        self.breadcrumb = ttk.Label(heading, foreground=MUTED)
-        self.breadcrumb.pack(side='left', padx=12)
+        self.breadcrumb_bar = tk.Frame(heading, bg=BG)
+        self.breadcrumb_bar.pack(side='left', padx=(12, 0), fill='x', expand=True)
         self.subtitle = ttk.Label(main, foreground=MUTED)
         self.subtitle.pack(fill='x', pady=(1, 7))
 
@@ -434,10 +513,12 @@ class App:
         self.export_button = button(self.tools, t('btn.export_csv'), self.export)
         self.export_button.pack(side='right')
         self.compare_button = button(main, t('btn.compare_content'), self.start_compare, True)
-        chart_height = 64 if self.short_window else 93 if self.compact else 112
+        chart_height = 64 if self.short_window else 93 if self.compact else 118
         self.chart = tk.Canvas(main, height=unit(chart_height), bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         self.chart.bind('<Configure>', lambda _: self.draw_chart())
         self.chart.bind('<Button-1>', self.chart_click)
+        self.chart.bind('<Motion>', self.chart_motion)
+        self.chart.bind('<Leave>', self.chart_leave)
 
         table_frame = ttk.Frame(main)
         self.table_frame = table_frame
@@ -493,23 +574,83 @@ class App:
 
     def change_language(self):
         label = self.language_var.get()
-        code = LANGUAGE_LABEL_TO_CODE.get(label, 'auto')
+        label_to_code = {lbl: code for code, lbl in language_options()}
+        code = label_to_code.get(label, 'auto')
         if code == i18n.configured_locale():
             return
+        if self.job or any(getattr(page, 'busy', False) for page in self.pages.values()):
+            messagebox.showinfo(t('quick.busy_title'), t('lang.busy_msg'), parent=self.root)
+            self.language_var.set(dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
+            return
+        # Capture logical state using current locale before switching.
+        current_scope = self.scope.get()
+        if current_scope == scope_all():
+            scope_kind = 'all'
+        elif current_scope == scope_custom():
+            scope_kind = 'custom'
+        else:
+            scope_kind = current_scope
+        verdict_code = {lbl: c for c, lbl in verdict_filter_options()}.get(self.verdict_filter.get(), 'all')
+        model_code = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
+        saved_page_key = self.active_page
+        saved_mode = self.mode
+        saved_folder = self.folder
+        saved_file_folder = self.file_folder
+        saved_type = self.type_filter
+        saved_age = self.age_filter
+        saved_page_num = self.page
+        saved_sort = self.sort
+        saved_search = self.search.get()
+        saved_query = self.query_text
+
         i18n.set_locale(code)
-        if messagebox.askyesno(t('lang.restart_title'), t('lang.restart_prompt', name=label), parent=self.root):
-            if getattr(sys, 'frozen', False):
-                subprocess.Popen([sys.executable])
-            else:
-                subprocess.Popen([sys.executable, str(Path(__file__).resolve())])
-            self.close()
+        self.hide_chart_tooltip()
+        self.root.title(f'{app_title()} {VERSION}')
+        self.language_var.set(dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
+        self.verdict_filter.set(dict(verdict_filter_options()).get(verdict_code, t('filter.all')))
+        self.model_filter.set(dict(model_filter_options()).get(model_code, t('filter.models_all')))
+
+        # Rebuild UI in-place while preserving scan DB and app state.
+        if self.scope_trace_id is not None:
+            try:
+                self.scope.trace_remove('write', self.scope_trace_id)
+            except tk.TclError:
+                pass
+            self.scope_trace_id = None
+        self.scope.set(scope_all() if scope_kind == 'all' else scope_custom() if scope_kind == 'custom' else scope_kind)
+        for widget in (self.side, self.outer):
+            widget.destroy()
+        self.pages.clear()
+        self.nav.clear()
+        self.rows.clear()
+        self.chart_paths.clear()
+        self.chart_tooltips.clear()
+        self.download_cache = (None, [])
+        self.page_count = (None, None)
+
+        self.style()
+        self.build()
+        self.mode = saved_mode
+        self.folder = saved_folder
+        if self.db is None:
+            self.status.set(t('status.initial'))
+        elif self.scan_date:
+            when = datetime.fromtimestamp(self.scan_date / 1e9).strftime('%Y-%m-%d %H:%M')
+            state = t('status.partial_tag') if self.partial else ''
+            self.status.set(t('status.restored_scan', when=when, state=state, scope=getattr(self, 'scan_scope', '')))
+        self.update_cards()
+        if saved_page_key in PAGE_KEYS:
+            self.show(saved_page_key)
+        else:
+            self.show(saved_page_key, folder=saved_file_folder, kind=saved_type, age=saved_age,
+                      preserve_state=(saved_page_num, saved_sort, saved_search, saved_query))
 
     def update_scope(self):
         scope = self.scope.get()
-        if scope == SCOPE_CUSTOM:
+        if scope == scope_custom():
             label = self.selected_folder or t('scope.please_choose')
         else:
-            roots = [path for path, fixed in self.drive_list if fixed] if scope == SCOPE_ALL else [scope]
+            roots = [path for path, fixed in self.drive_list if fixed] if scope == scope_all() else [scope]
             labels = []
             for path in roots:
                 try:
@@ -524,7 +665,7 @@ class App:
         selected = filedialog.askdirectory(parent=self.root, initialdir=self.selected_folder or Path.home())
         if selected:
             self.selected_folder = selected
-            self.scope.set(SCOPE_CUSTOM)
+            self.scope.set(scope_custom())
 
     def shell(self, location):
         try:
@@ -568,11 +709,11 @@ class App:
         if self.job:
             return
         scope = self.scope.get()
-        if scope == SCOPE_CUSTOM:
+        if scope == scope_custom():
             if not self.selected_folder:
                 self.choose_folder()
             roots = [self.selected_folder] if self.selected_folder else []
-        elif scope == SCOPE_ALL:
+        elif scope == scope_all():
             roots = [path for path, fixed in self.drive_list if fixed]
         else:
             roots = [scope]
@@ -781,7 +922,7 @@ class App:
 
     def remember_scan(self):
         choice = self.scope.get()
-        choice_code = 'all' if choice == SCOPE_ALL else 'custom' if choice == SCOPE_CUSTOM else choice
+        choice_code = 'all' if choice == scope_all() else 'custom' if choice == scope_custom() else choice
         meta = {'database': self.database.name, 'count': self.count, 'total': self.total, 'skipped': self.skipped,
                 'date': self.scan_date, 'partial': self.partial, 'scope': getattr(self, 'scan_scope', ''),
                 'choice': choice_code, 'folder': self.selected_folder}
@@ -818,9 +959,9 @@ class App:
             self.selected_folder = meta['folder']
         saved_choice = meta.get('choice')
         if saved_choice in ('all', '所有本機固定磁碟'):
-            self.scope.set(SCOPE_ALL)
+            self.scope.set(scope_all())
         elif saved_choice in ('custom', '自訂資料夾'):
-            self.scope.set(SCOPE_CUSTOM)
+            self.scope.set(scope_custom())
         elif saved_choice in [path for path, _ in self.drive_list]:
             self.scope.set(saved_choice)
         if groups:
@@ -902,10 +1043,12 @@ class App:
             self.pages[mode] = factory(self.outer, self)
         return self.pages[mode]
 
-    def show(self, mode, *, folder=None, kind=None, age=None):
+    def show(self, mode, *, folder=None, kind=None, age=None, preserve_state=None):
+        self.hide_chart_tooltip()
+        self.active_page = mode
         for key, widget in self.nav.items():
             widget.configure(bg=NAV_HOVER if key == mode else NAV)
-        if mode in PAGES:
+        if mode in PAGE_KEYS:
             self.scan_view.pack_forget()
             for page in self.pages.values():
                 page.frame.pack_forget()
@@ -920,11 +1063,16 @@ class App:
             self.scan_view.pack(fill='both', expand=True)
         self.mode = mode
         self.file_folder, self.type_filter, self.age_filter = folder, kind, age
-        self.page = 0
-        self.sort = ('rank', False) if mode == 'plan' else ('delta', True) if mode == 'growth' else ('size', True)
-        self.search.set('')
-        self.query_text = ''
-        title, subtitle = MODES[mode]
+        if preserve_state is not None:
+            self.page, self.sort, saved_search, self.query_text = preserve_state
+            self.search.set(saved_search)
+        else:
+            self.page = 0
+            self.sort = ('rank', False) if mode == 'plan' else ('delta', True) if mode == 'growth' else ('size', True)
+            self.search.set('')
+            self.query_text = ''
+        font = ui_font()
+        title, subtitle = modes()[mode]
         self.title.configure(text=title)
         self.subtitle.configure(text=subtitle)
         for child in self.criteria.winfo_children():
@@ -956,15 +1104,15 @@ class App:
         if mode in ('large', 'all', 'downloads', 'old', 'dupes'):
             ttk.Label(self.criteria, text=t('label.show')).pack(side='left', padx=(10, 4))
             select = ttk.Combobox(self.criteria, textvariable=self.verdict_filter, state='readonly', width=14,
-                                  values=[label for _, label in VERDICT_FILTER_OPTIONS])
+                                  values=[label for _, label in verdict_filter_options()])
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
             for advice, (color, background) in VERDICT_COLORS.items():
-                tk.Label(self.criteria, text=f' ● {verdict.label(advice)} ', fg=color, bg=background, font=(FONT, 8, 'bold')).pack(side='left', padx=(6, 0))
+                tk.Label(self.criteria, text=f' ● {verdict.label(advice)} ', fg=color, bg=background, font=(font, 8, 'bold')).pack(side='left', padx=(6, 0))
         if mode == 'models':
             button(self.criteria, t('btn.model_scope'), self.model_scope, True).pack(side='left', padx=(0, 6))
             select = ttk.Combobox(self.criteria, textvariable=self.model_filter, state='readonly', width=18,
-                                  values=[label for _, label in MODEL_FILTER_OPTIONS])
+                                  values=[label for _, label in model_filter_options()])
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
             if self.model_summary is None and not self.job:
@@ -1036,7 +1184,7 @@ class App:
         if mode == 'models':
             columns = [('name', t('col.model_name'), 270), ('status', t('col.ref_status'), 150), ('size', t('col.size'), 110),
                        ('refs', t('col.refs'), 80), ('path', t('col.folder'), 320)]
-            status_code = MODEL_LABEL_TO_CODE.get(self.model_filter.get(), 'all')
+            status_code = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
             if status_code != 'all':
                 legacy = [k for k, v in comfy.LEGACY_STATUS.items() if v == status_code]
                 if legacy:
@@ -1050,13 +1198,15 @@ class App:
                 values.append(search)
             return columns, self.sorted_query('SELECT * FROM models', where, key, descending, columns, 'id'), values
         if mode == 'overview':
-            columns = [('path', t('col.folder_or_drive'), 615), ('size', t('col.total_size'), 157), ('count', t('col.file_count'), 110)]
+            columns = [('path', t('col.folder_or_drive'), 500), ('size', t('col.total_size'), 140),
+                       ('share', t('col.share'), 155), ('count', t('col.file_count'), 110)]
             where.append('parent IS ?')
             values.append(self.folder)
             if search:
                 where.append('instr(lower(path), ?) > 0')
                 values.append(search)
-            return columns, self.sorted_query('SELECT * FROM folders', where, key, descending, columns, 'path'), values
+            sql_key = 'size' if key in ('share', 'disk_total', 'disk_used', 'disk_free', 'disk_pct') else key
+            return columns, self.sorted_query('SELECT * FROM folders', where, sql_key, descending, columns, 'path'), values
         cutoffs = [int((time.time() - days * engine.DAY) * 1_000_000_000) for days in (30, 90, 365)]
         bins = 'CASE WHEN mtime > ? THEN 0 WHEN mtime > ? THEN 1 WHEN mtime > ? THEN 2 ELSE 3 END'
         if mode in ('types', 'age'):
@@ -1073,7 +1223,7 @@ class App:
             query += self.where_sql(where) + f' GROUP BY {group}'
             return columns, self.sorted_query(query, [], key, descending, columns, group), values
 
-        columns = FILE_COLUMNS.copy()
+        columns = file_columns()
         base = 'SELECT f.* FROM files f'
         if mode == 'dupes':
             base = 'SELECT f.*, d.digest, d.reclaim FROM files f JOIN duplicates d ON f.id=d.id'
@@ -1107,7 +1257,7 @@ class App:
         if self.age_filter is not None:
             where.append(f'({bins}) = ?')
             values.extend([*cutoffs, self.age_filter])
-        verdict_code = VERDICT_LABEL_TO_CODE.get(self.verdict_filter.get(), 'all')
+        verdict_code = {lbl: c for c, lbl in verdict_filter_options()}.get(self.verdict_filter.get(), 'all')
         if verdict_code != 'all' and mode in ('large', 'all', 'downloads', 'old', 'dupes'):
             where.append('advice IN (?, ?)')
             values.extend(verdict.db_values(verdict_code))
@@ -1154,13 +1304,20 @@ class App:
 
     def sort_by(self, key):
         old_key, old_direction = self.sort
-        self.sort = (key, not old_direction if old_key == key else key in ('size', 'count', 'mtime', 'reclaim'))
+        desc_default = key in ('size', 'count', 'mtime', 'reclaim', 'share', 'disk_total', 'disk_used', 'disk_free', 'disk_pct')
+        self.sort = (key, not old_direction if old_key == key else desc_default)
         self.page = 0
         self.refresh()
 
     def formatted(self, key, value, export=False):
-        if key in ('size', 'reclaim'):
+        if key in ('size', 'reclaim', 'disk_total', 'disk_used', 'disk_free'):
+            if value is None:
+                return '' if export else '—'
             return value if export else pretty(value)
+        if key in ('disk_pct', 'share'):
+            if value is None:
+                return '' if export else '—'
+            return f'{value * 100:.1f}%' if export else usage_bar(value)
         if key == 'delta':
             return value if export else f'{"+" if value >= 0 else "−"}{pretty(abs(value))}'
         if key in ('previous', 'estimate'):
@@ -1172,7 +1329,7 @@ class App:
         if key == 'digest':
             return value if export else value[:10]
         if key == 'age':
-            return AGE_LABELS[value]
+            return age_labels()[value]
         if key == 'advice':
             text = verdict.label(value)
             code = verdict.normalize(value)
@@ -1189,11 +1346,51 @@ class App:
             return "'" + value
         return value
 
+    def render_breadcrumb(self, context):
+        for child in self.breadcrumb_bar.winfo_children():
+            child.destroy()
+        font = ui_font()
+        if self.mode == 'overview' and self.folder is not None:
+            # Build clickable ancestor chain from root -> ... -> self.folder
+            trail = []
+            connection = self.result_db
+            cur = self.folder
+            seen = set()
+            while cur is not None and cur not in seen:
+                seen.add(cur)
+                trail.append(cur)
+                row = connection.execute('SELECT parent FROM folders WHERE path=?', (cur,)).fetchone() if connection else None
+                cur = row['parent'] if row else None
+            trail.reverse()
+
+            def jump(target_folder):
+                self.folder = target_folder
+                self.page = 0
+                self.refresh()
+
+            def add_crumb(label, target_folder, is_last=False):
+                if is_last:
+                    tk.Label(self.breadcrumb_bar, text=label, bg=BG, fg=INK, font=(font, BODY, 'bold')).pack(side='left')
+                else:
+                    lbl = tk.Label(self.breadcrumb_bar, text=label, bg=BG, fg=ACCENT, font=(font, BODY), cursor='hand2')
+                    lbl.pack(side='left')
+                    lbl.bind('<Button-1>', lambda _, dest=target_folder: jump(dest))
+                    lbl.bind('<Enter>', lambda _, w=lbl: w.configure(font=(font, BODY, 'underline')))
+                    lbl.bind('<Leave>', lambda _, w=lbl: w.configure(font=(font, BODY)))
+
+            add_crumb(t('breadcrumb.all_drives'), None, is_last=False)
+            for idx, path in enumerate(trail):
+                tk.Label(self.breadcrumb_bar, text=' › ', bg=BG, fg=MUTED, font=(font, BODY)).pack(side='left')
+                seg = path if is_drive_root(path) else (Path(path).name or path)
+                add_crumb(seg, path, is_last=(idx == len(trail) - 1))
+        elif context:
+            tk.Label(self.breadcrumb_bar, text=context, bg=BG, fg=MUTED, font=(font, BODY)).pack(side='left')
+
     def refresh(self, preserve_scroll=False):
         context = self.folder if self.mode == 'overview' else self.file_folder or self.type_filter
         if self.age_filter is not None:
-            context = AGE_LABELS[self.age_filter]
-        self.breadcrumb.configure(text=context or '')
+            context = age_labels()[self.age_filter]
+        self.render_breadcrumb(context)
         self.back_button.state(['!disabled'] if context is not None else ['disabled'])
         self.folder_button.state(['!disabled'] if self.mode == 'overview' and self.folder else ['disabled'])
         if self.mode == 'plan':
@@ -1206,7 +1403,7 @@ class App:
                 self.references_button.pack(side='left', padx=(0, 6))
         else:
             self.references_button.pack_forget()
-        subtitle = MODES[self.mode][1]
+        subtitle = modes()[self.mode][1]
         if self.mode == 'growth' and self.baseline_info and self.job != 'scan':
             captured, _, grown, smaller = self.baseline_info
             subtitle = t('subtitle.growth', date=date(captured), grown=pretty(grown), smaller=pretty(-smaller))
@@ -1299,6 +1496,18 @@ class App:
         self.loading_count = cached is None
         threading.Thread(target=work, daemon=True).start()
 
+    def drive_display_name(self, path):
+        label = self.volume_labels.get(path) or ''
+        return f'{path} ({label})' if label else path
+
+    def drive_metrics(self, path):
+        try:
+            usage = shutil.disk_usage(path)
+            pct = usage.used / usage.total if usage.total else 0.0
+            return usage.total, usage.used, usage.free, pct
+        except OSError:
+            return None, None, None, None
+
     def render_view(self, columns, rows, chart_data, preserve_scroll, page_label):
         if (preserve_scroll and rows[:PAGE] == list(self.rows.values()) and chart_data == self.chart_data
                 and (len(rows) > PAGE) == self.next_button.instate(['!disabled'])):
@@ -1306,14 +1515,56 @@ class App:
         horizontal, vertical = self.table.xview()[0], self.table.yview()[0]
         self.table.delete(*self.table.get_children())
         self.rows.clear()
+
+        display_rows = list(rows[:PAGE])
+        is_drive_overview = (
+            self.mode == 'overview' and self.folder is None and display_rows
+            and all(is_drive_root(row['path']) for row in display_rows)
+        )
+        parent_total = 0
+        if is_drive_overview:
+            columns = [
+                ('path', t('col.folder_or_drive'), 210),
+                ('disk_total', t('col.disk_total'), 115),
+                ('disk_used', t('col.disk_used'), 115),
+                ('disk_free', t('col.disk_free'), 115),
+                ('disk_pct', t('col.disk_usage'), 165),
+                ('size', t('col.scanned_size'), 120),
+                ('count', t('col.file_count'), 100),
+            ]
+            enriched = []
+            for row in display_rows:
+                item = dict(row)
+                d_total, d_used, d_free, d_pct = self.drive_metrics(row['path'])
+                item['disk_total'] = d_total
+                item['disk_used'] = d_used
+                item['disk_free'] = d_free
+                item['disk_pct'] = d_pct
+                enriched.append(item)
+            sort_key, sort_desc = self.sort
+            if sort_key in ('disk_total', 'disk_used', 'disk_free', 'disk_pct'):
+                enriched.sort(key=lambda r: (r[sort_key] is None, r[sort_key] or 0), reverse=sort_desc)
+            display_rows = enriched
+        elif self.mode == 'overview' and display_rows:
+            if self.folder is not None and self.result_db is not None:
+                try:
+                    parent_row = self.result_db.execute('SELECT size FROM folders WHERE path=?', (self.folder,)).fetchone()
+                    parent_total = parent_row['size'] if parent_row and parent_row['size'] else 0
+                except sqlite3.Error:
+                    parent_total = 0
+            if not parent_total:
+                parent_total = sum(row['size'] for row in display_rows) or 1
+
         self.table['columns'] = [key for key, _, _ in columns]
+        right_aligned = {'size', 'count', 'reclaim', 'disk_total', 'disk_used', 'disk_free'}
         for key, label, width in columns:
             arrow = (' ▼' if self.sort[1] else ' ▲') if key == self.sort[0] and self.mode != 'issues' else ''
             command = (lambda field=key: self.sort_by(field)) if self.mode != 'issues' else ''
             self.table.heading(key, text=label + arrow, anchor='w', command=command)
-            self.table.column(key, width=px(self.root, width), minwidth=px(self.root, 60), stretch=key in {'path', 'folder', 'reason'},
-                              anchor='e' if key in {'size', 'count', 'reclaim'} else 'w')
-        for index, row in enumerate(rows[:PAGE]):
+            self.table.column(key, width=px(self.root, width), minwidth=px(self.root, 60),
+                              stretch=key in {'path', 'folder', 'reason'},
+                              anchor='e' if key in right_aligned else 'w')
+        for index, row in enumerate(display_rows):
             tags = ('stripe',) if index % 2 else ()
             if 'advice' in row.keys():
                 code = verdict.normalize(row['advice'])
@@ -1323,7 +1574,16 @@ class App:
                 status_code = comfy.normalize_status(row['status'])
                 if status_code in MODEL_COLORS:
                     tags = (MODEL_COLORS[status_code],)
-            iid = self.table.insert('', 'end', values=[self.formatted(key, row[key]) for key, _, _ in columns], tags=tags)
+            values = []
+            for key, _, _ in columns:
+                if key == 'share':
+                    val = (row['size'] / parent_total) if parent_total else 0.0
+                    values.append(self.formatted(key, val))
+                elif key == 'path' and is_drive_overview:
+                    values.append(self.drive_display_name(row['path']))
+                else:
+                    values.append(self.formatted(key, row[key]))
+            iid = self.table.insert('', 'end', values=values, tags=tags)
             self.rows[iid] = row
         self.table.yview_moveto(vertical if preserve_scroll else 0)
         if preserve_scroll:
@@ -1367,10 +1627,26 @@ class App:
         return t('page.full', page=self.page + 1, pages=pages, total=total)
 
     def draw_chart(self):
+        font = ui_font()
         unit = lambda size: px(self.root, size)
         self.chart.delete('all')
         self.chart_paths.clear()
-        self.chart.create_text(unit(12), unit(11), text=t('chart.title'), anchor='nw', fill=MUTED, font=(FONT, 9))
+        self.chart_tooltips.clear()
+        self.chart_hover_tag = None
+        self.hide_chart_tooltip()
+
+        is_drive_overview = (
+            self.mode == 'overview' and self.folder is None and self.chart_data
+            and all(is_drive_root(row['path']) for row in self.chart_data)
+        )
+        if is_drive_overview:
+            self.draw_drive_chart(font, unit)
+            return
+
+        target_h = unit(64 if self.short_window else 100 if self.compact else 124)
+        if int(self.chart.cget('height')) != target_h:
+            self.chart.configure(height=target_h)
+        self.chart.create_text(unit(12), unit(10), text=t('chart.title'), anchor='nw', fill=MUTED, font=(font, 9))
         if not self.chart_data:
             return
         width = self.chart.winfo_width() - unit(12)
@@ -1378,20 +1654,28 @@ class App:
         if width < unit(60) or height < unit(18):
             return
         colors = ('#694b88', '#437b76', '#876b9e', '#546780', '#906d58', '#5c7567')
+        level_total = sum(row['size'] for row in self.chart_data) or 1
 
         def tiles(rows, x, y, w, h, index):
             if len(rows) == 1:
                 row = rows[0]
                 tag = f'tile{index}'
                 self.chart_paths[tag] = row['path']
-                self.chart.create_rectangle(x, y, x + w, y + h, fill=colors[index % len(colors)], outline='white', tags=(tag,))
+                pct = row['size'] / level_total * 100
                 label = Path(row['path']).name or row['path']
+                self.chart_tooltips[tag] = t('chart.tooltip_folder', name=label, size=pretty(row['size']),
+                                             pct=pct, count=row['count'])
+                self.chart.create_rectangle(x, y, x + w, y + h, fill=colors[index % len(colors)],
+                                            outline='white', width=1, tags=(tag, f'{tag}_box'))
                 if w > unit(54) and h > unit(16):
                     chars = max(3, int((w - unit(12)) / unit(12 if any(ord(char) > 127 for char in label) else 7)))
                     short = label[:chars - 1] + '…' if len(label) > chars else label
-                    self.chart.create_text(x + unit(6), y + unit(5), text=short, anchor='nw', fill='white', font=(FONT, 9, 'bold'), tags=(tag,))
+                    self.chart.create_text(x + unit(6), y + unit(5), text=short, anchor='nw', fill='white',
+                                           font=(font, 9, 'bold'), tags=(tag,))
                     if w > unit(82) and h > unit(37):
-                        self.chart.create_text(x + unit(6), y + unit(22), text=pretty(row['size']), anchor='nw', fill='white', font=('Segoe UI', 9), tags=(tag,))
+                        sub = f'{pretty(row["size"])} ({pct:.1f}%)' if w > unit(135) else pretty(row['size'])
+                        self.chart.create_text(x + unit(6), y + unit(22), text=sub, anchor='nw', fill='white',
+                                               font=('Segoe UI', 9), tags=(tag,))
                 return
             total = sum(row['size'] for row in rows)
             split = 1
@@ -1409,12 +1693,171 @@ class App:
 
         tiles(self.chart_data, unit(6), unit(32), width, height, 0)
 
-    def chart_click(self, _):
+    def draw_drive_chart(self, font, unit):
+        drives_info = []
+        for row in self.chart_data:
+            d_total, d_used, d_free, d_pct = self.drive_metrics(row['path'])
+            if d_total:
+                drives_info.append((row, d_total, d_used, d_free, d_pct))
+        if not drives_info:
+            return
+        drives_info.sort(key=lambda item: item[0]['path'].upper())
+        row_h = unit(50 if self.short_window else 56)
+        header_h = unit(30)
+        legend_h = unit(24)
+        desired_h = min(unit(310), header_h + len(drives_info) * row_h + legend_h + unit(6))
+        if int(self.chart.cget('height')) != desired_h:
+            self.chart.configure(height=desired_h)
+
+        self.chart.create_text(unit(12), unit(9), text=t('chart.drives_title'), anchor='nw', fill=MUTED, font=(font, 9))
+        canvas_w = self.chart.winfo_width()
+        if canvas_w < unit(140):
+            return
+
+        max_total = max(item[1] for item in drives_info)
+        pad_x = unit(14)
+        max_bar_w = max(unit(100), canvas_w - pad_x * 2)
+        bar_h = unit(16 if self.short_window else 18)
+
+        for index, (row, d_total, d_used, d_free, d_pct) in enumerate(drives_info):
+            tag = f'drive{index}'
+            self.chart_paths[tag] = row['path']
+            name = self.drive_display_name(row['path'])
+            scanned = row['size']
+            self.chart_tooltips[tag] = t(
+                'chart.tooltip_drive',
+                name=name,
+                total=pretty(d_total),
+                used=pretty(d_used),
+                pct=d_pct * 100,
+                free=pretty(d_free),
+                scanned=pretty(scanned),
+                count=row['count'],
+            )
+            y0 = header_h + index * row_h
+            # Hoverable row hit area
+            self.chart.create_rectangle(
+                unit(6), y0, canvas_w - unit(6), y0 + row_h - unit(4),
+                fill=PANEL, outline='', tags=(tag, f'{tag}_bg')
+            )
+            # Top label row: drive name on left, capacity breakdown on right
+            self.chart.create_text(pad_x, y0 + unit(5), text=name, anchor='nw', fill=INK,
+                                   font=(font, 9, 'bold'), tags=(tag,))
+            stats_color = usage_color(d_pct) if d_pct >= 0.75 else MUTED
+            stats_text = t('chart.drive_stats', used=pretty(d_used), pct=d_pct * 100,
+                           free=pretty(d_free), total=pretty(d_total))
+            self.chart.create_text(canvas_w - pad_x, y0 + unit(5), text=stats_text, anchor='ne',
+                                   fill=stats_color, font=(font, 9), tags=(tag,))
+
+            # Proportional track width relative to largest drive (floor 28% so small drives remain legible)
+            scale = max(0.28, d_total / max_total)
+            track_w = max_bar_w * scale
+            bar_y0 = y0 + unit(26)
+            bar_y1 = bar_y0 + bar_h
+
+            # Free space track
+            self.chart.create_rectangle(pad_x, bar_y0, pad_x + track_w, bar_y1,
+                                        fill='#ede8f2', outline='#d5cbe0', width=1, tags=(tag,))
+            # Total used segment (system / unscanned portion peeks out past scanned)
+            used_w = track_w * min(1.0, d_used / d_total)
+            if used_w > 1:
+                self.chart.create_rectangle(pad_x, bar_y0, pad_x + used_w, bar_y1,
+                                            fill='#c7bdd4', outline='', tags=(tag,))
+            # Scanned files segment
+            scanned_w = track_w * min(1.0, min(scanned, d_used) / d_total)
+            if scanned_w > 1:
+                self.chart.create_rectangle(pad_x, bar_y0, pad_x + scanned_w, bar_y1,
+                                            fill=usage_color(d_pct), outline='', tags=(tag,))
+            # Subtle inner percentage label inside bar if wide enough
+            if scanned_w > unit(56):
+                self.chart.create_text(pad_x + unit(6), (bar_y0 + bar_y1) / 2, text=f'{d_pct * 100:.1f}%',
+                                       anchor='w', fill='white', font=('Segoe UI', 8, 'bold'), tags=(tag,))
+
+        # Bottom compact legend
+        ly = header_h + len(drives_info) * row_h + unit(4)
+        lx = pad_x
+        sw = unit(10)
+        for fill_col, outline_col, text_key in (
+            (ACCENT, '', 'chart.legend_scanned'),
+            ('#c7bdd4', '', 'chart.legend_other'),
+            ('#ede8f2', '#d5cbe0', 'chart.legend_free'),
+        ):
+            self.chart.create_rectangle(lx, ly + unit(2), lx + sw, ly + unit(2) + sw,
+                                        fill=fill_col, outline=outline_col)
+            lx += sw + unit(5)
+            lbl = t(text_key)
+            tid = self.chart.create_text(lx, ly, text=lbl, anchor='nw', fill=MUTED, font=(font, 8))
+            bbox = self.chart.bbox(tid)
+            lx = (bbox[2] if bbox else lx + unit(60)) + unit(14)
+
+    def chart_tag_at_cursor(self):
         for tag in self.chart.gettags('current'):
             if tag in self.chart_paths:
-                self.folder = self.chart_paths[tag]
-                self.show('overview')
-                return
+                return tag
+        return None
+
+    def chart_motion(self, event):
+        tag = self.chart_tag_at_cursor()
+        if tag != self.chart_hover_tag:
+            if self.chart_hover_tag is not None:
+                if self.chart_hover_tag.startswith('drive'):
+                    self.chart.itemconfigure(f'{self.chart_hover_tag}_bg', fill=PANEL)
+                else:
+                    self.chart.itemconfigure(f'{self.chart_hover_tag}_box', outline='white', width=1)
+            self.chart_hover_tag = tag
+            if tag is not None:
+                self.chart.configure(cursor='hand2')
+                if tag.startswith('drive'):
+                    self.chart.itemconfigure(f'{tag}_bg', fill='#f4eff9')
+                else:
+                    self.chart.itemconfigure(f'{tag}_box', outline='#30263b', width=2)
+                    self.chart.tag_raise(f'{tag}_box')
+                    self.chart.tag_raise(tag)
+            else:
+                self.chart.configure(cursor='')
+                self.hide_chart_tooltip()
+        if tag and tag in self.chart_tooltips:
+            self.show_chart_tooltip(event.x_root + 14, event.y_root + 16, self.chart_tooltips[tag])
+
+    def chart_leave(self, _):
+        if self.chart_hover_tag is not None:
+            if self.chart_hover_tag.startswith('drive'):
+                self.chart.itemconfigure(f'{self.chart_hover_tag}_bg', fill=PANEL)
+            else:
+                self.chart.itemconfigure(f'{self.chart_hover_tag}_box', outline='white', width=1)
+            self.chart_hover_tag = None
+        self.chart.configure(cursor='')
+        self.hide_chart_tooltip()
+
+    def show_chart_tooltip(self, x, y, text):
+        if self.chart_tooltip_win is None or not self.chart_tooltip_win.winfo_exists():
+            tip = tk.Toplevel(self.root)
+            tip.overrideredirect(True)
+            tip.attributes('-topmost', True)
+            lbl = tk.Label(tip, text=text, bg='#302639', fg='white', font=(ui_font(), 8),
+                           justify='left', padx=8, pady=5)
+            lbl.pack()
+            tip._label = lbl
+            self.chart_tooltip_win = tip
+        else:
+            self.chart_tooltip_win._label.configure(text=text)
+        self.chart_tooltip_win.geometry(f'+{x}+{y}')
+
+    def hide_chart_tooltip(self):
+        if self.chart_tooltip_win is not None:
+            try:
+                self.chart_tooltip_win.destroy()
+            except tk.TclError:
+                pass
+            self.chart_tooltip_win = None
+
+    def chart_click(self, _):
+        tag = self.chart_tag_at_cursor()
+        if tag in self.chart_paths:
+            self.hide_chart_tooltip()
+            self.folder = self.chart_paths[tag]
+            self.show('overview')
+            return
 
     def selection(self):
         return [self.rows[iid] for iid in self.table.selection() if iid in self.rows]
@@ -1496,6 +1939,7 @@ class App:
         if not path:
             return
         columns, sql, values = self.query()
+        columns = [(key, label, width) for key, label, width in columns if key != 'share']
         keys = [key for key, _, _ in columns]
         disk_path = self.models_database if self.mode == 'models' else self.database
         extras = ['path', 'reason'] if 'advice' in keys else []
@@ -1611,11 +2055,11 @@ class App:
         models, workflows = self.model_roots.copy(), self.workflow_roots.copy()
 
         def area(title, subtitle, paths):
-            ttk.Label(panel, text=title, font=(FONT, 12, 'bold')).pack(anchor='w', pady=(8, 0))
+            ttk.Label(panel, text=title, font=(ui_font(), 12, 'bold')).pack(anchor='w', pady=(8, 0))
             ttk.Label(panel, text=subtitle, wraplength=width - px(dialog, 48)).pack(anchor='w')
             row = ttk.Frame(panel)
             row.pack(fill='both', expand=True, pady=(5, 4))
-            items = tk.Listbox(row, height=4, font=(FONT, BODY), exportselection=False, bg=PANEL, fg=INK)
+            items = tk.Listbox(row, height=4, font=(ui_font(), BODY), exportselection=False, bg=PANEL, fg=INK)
             items.pack(side='left', fill='both', expand=True)
             controls = ttk.Frame(row)
             controls.pack(side='left', padx=(6, 0))
@@ -1718,7 +2162,7 @@ class App:
         button(panel, t('btn.close'), close).pack(side='bottom', anchor='e', pady=(8, 0))
         box = ttk.Frame(panel)
         box.pack(fill='both', expand=True)
-        text = tk.Text(box, height=1, bg=PANEL, fg=INK, wrap='word', font=(FONT, BODY))
+        text = tk.Text(box, height=1, bg=PANEL, fg=INK, wrap='word', font=(ui_font(), BODY))
         vertical = ttk.Scrollbar(box, orient='vertical', command=text.yview)
         text.configure(yscrollcommand=vertical.set)
         vertical.pack(side='right', fill='y')
@@ -1742,7 +2186,7 @@ class App:
         dialog.minsize(*fit_window(dialog, 600, 300))
         panel = ttk.Frame(dialog, padding=16)
         panel.pack(fill='both', expand=True)
-        ttk.Label(panel, font=(FONT, 13, 'bold'), text=t('dialog.recycle_heading', count=len(rows), size=pretty(sum(row['size'] for row in rows)))).pack(anchor='w')
+        ttk.Label(panel, font=(ui_font(), 13, 'bold'), text=t('dialog.recycle_heading', count=len(rows), size=pretty(sum(row['size'] for row in rows)))).pack(anchor='w')
         ttk.Label(panel, text=t('dialog.recycle_warning'), wraplength=width - px(dialog, 48)).pack(anchor='w', pady=(5, 10))
         footer = ttk.Frame(panel)
         footer.pack(side='bottom', fill='x', pady=(10, 0))
@@ -1757,7 +2201,7 @@ class App:
         cancel.focus_set()
         listing = ttk.Frame(panel)
         listing.pack(fill='both', expand=True)
-        text = tk.Text(listing, height=1, wrap='word', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
+        text = tk.Text(listing, height=1, wrap='word', font=(ui_font(), BODY), bg=PANEL, fg=INK, padx=8, pady=8)
         scrollbar = ttk.Scrollbar(listing, orient='vertical', command=text.yview)
         text.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='right', fill='y')

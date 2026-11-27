@@ -19,7 +19,10 @@ import i18n
 import projects
 from i18n import t
 
-FONT = i18n.ui_font()
+def ui_font():
+    return i18n.ui_font()
+
+
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
 BG, PANEL, LINE, INK, MUTED = '#f7f5f9', '#ffffff', '#ded8e5', '#30263b', '#685e72'
 ON, OFF = '☑', '☐'
@@ -84,7 +87,7 @@ def stamp(value):
 
 
 def chip(parent, color, background, text):
-    tk.Label(parent, text=f' {text} ', fg=color, bg=background, font=(FONT, 8, 'bold'),
+    tk.Label(parent, text=f' {text} ', fg=color, bg=background, font=(ui_font(), 8, 'bold'),
              highlightbackground=LINE, highlightthickness=1).pack(side='left', padx=(0, 6))
 
 
@@ -97,7 +100,7 @@ def confirm(root, px, title, heading, lines, warning, action_text):
     dialog.minsize(px(520), px(300))
     panel = ttk.Frame(dialog, padding=px(16))
     panel.pack(fill='both', expand=True)
-    ttk.Label(panel, text=heading, font=(FONT, 12, 'bold')).pack(anchor='w')
+    ttk.Label(panel, text=heading, font=(ui_font(), 12, 'bold')).pack(anchor='w')
     ttk.Label(panel, text=warning, wraplength=px(720), foreground='#8a2b0c').pack(anchor='w', pady=(4, 10))
     answer = {'ok': False}
     footer = ttk.Frame(panel)
@@ -113,7 +116,7 @@ def confirm(root, px, title, heading, lines, warning, action_text):
     cancel.focus_set()
     box = ttk.Frame(panel)
     box.pack(fill='both', expand=True)
-    text = tk.Text(box, height=1, wrap='none', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
+    text = tk.Text(box, height=1, wrap='none', font=(ui_font(), BODY), bg=PANEL, fg=INK, padx=8, pady=8)
     bar = ttk.Scrollbar(box, orient='vertical', command=text.yview)
     text.configure(yscrollcommand=bar.set)
     bar.pack(side='right', fill='y')
@@ -139,7 +142,7 @@ class Page:
         self.worker = None
         head = tk.Frame(self.frame, bg=BG)
         head.pack(fill='x')
-        tk.Label(head, text=title, bg=BG, fg=INK, font=(FONT, TITLE, 'bold'), anchor='w').pack(side='left')
+        tk.Label(head, text=title, bg=BG, fg=INK, font=(ui_font(), TITLE, 'bold'), anchor='w').pack(side='left')
         self.actions = tk.Frame(head, bg=BG)
         self.actions.pack(side='right')
         self.subtitle = ttk.Label(self.frame, text=subtitle, foreground=MUTED, wraplength=self.px(860))
@@ -229,7 +232,7 @@ class QuickClean(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(ui_font(), 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.clean_button = ttk.Button(row, text=t('quick.btn_clean'), style='Primary.TButton', command=self.clean)
         self.clean_button.pack(side='right')
@@ -255,7 +258,7 @@ class QuickClean(Page):
         for level, (color, background, _) in LEVELS.items():
             self.tree.tag_configure(level, foreground=color, background=background)
         self.tree.tag_configure('blocked', foreground='#9aa3b2', background=PANEL)
-        self.tree.tag_configure('group', font=(FONT, BODY, 'bold'), background='#eee9f2', foreground=INK)
+        self.tree.tag_configure('group', font=(ui_font(), BODY, 'bold'), background='#eee9f2', foreground=INK)
         self.tree.bind('<Button-1>', self.click)
         self.tree.bind('<space>', lambda _: self.toggle(self.tree.focus()))
         self.tree.bind('<<TreeviewSelect>>', lambda _: self.describe())
@@ -529,11 +532,11 @@ class QuickClean(Page):
         dialog.minsize(self.px(520), self.px(280))
         panel = ttk.Frame(dialog, padding=self.px(16))
         panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text=t('quick.report_freed', freed=pretty(freed)), font=(FONT, 13, 'bold')).pack(anchor='w')
+        ttk.Label(panel, text=t('quick.report_freed', freed=pretty(freed)), font=(ui_font(), 13, 'bold')).pack(anchor='w')
         ttk.Button(panel, text=t('btn.close'), command=dialog.destroy).pack(side='bottom', anchor='e', pady=(8, 0))
         box = ttk.Frame(panel)
         box.pack(fill='both', expand=True, pady=(8, 0))
-        text = tk.Text(box, height=1, font=(FONT, BODY), bg=PANEL, fg=INK, wrap='none', padx=8, pady=8)
+        text = tk.Text(box, height=1, font=(ui_font(), BODY), bg=PANEL, fg=INK, wrap='none', padx=8, pady=8)
         bar = ttk.Scrollbar(box, orient='vertical', command=text.yview)
         text.configure(yscrollcommand=bar.set)
         bar.pack(side='right', fill='y')
@@ -575,7 +578,7 @@ class ProjectArtifacts(Page):
         scope = tk.Frame(self.frame, bg=BG)
         scope.pack(fill='x', pady=(0, 4))
         ttk.Label(scope, text=t('projects.label_scope')).pack(side='left', anchor='n')
-        self.scope_label = ttk.Label(scope, textvariable=self.root_path, foreground=INK, font=(FONT, BODY, 'bold'),
+        self.scope_label = ttk.Label(scope, textvariable=self.root_path, foreground=INK, font=(ui_font(), BODY, 'bold'),
                                      wraplength=self.px(900), justify='left')
         self.scope_label.pack(side='left', padx=(6, 0), fill='x', expand=True)
         options = tk.Frame(self.frame, bg=BG)
@@ -594,7 +597,7 @@ class ProjectArtifacts(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(ui_font(), 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.delete_button = ttk.Button(row, text=t('projects.btn_delete'), style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')

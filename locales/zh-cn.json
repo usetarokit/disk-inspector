@@ -7,12 +7,11 @@
   "app.startup_failed": "启动失败",
   "app.win_only": "本程序需要 Windows 10 或 11。",
   "app.version": "版本 {version}",
-
   "lang.label": "语言",
   "lang.auto": "自动（跟随 Windows）",
   "lang.restart_title": "应用语言设置",
   "lang.restart_prompt": "语言设置已保存为“{name}”。\n要立即重启程序以应用新语言吗？",
-
+  "lang.busy_msg": "请等待当前任务完成后再切换语言。",
   "nav.section.clean": "清理",
   "nav.section.analyze": "磁盘分析（需扫描）",
   "nav.quick": "一键清理",
@@ -22,7 +21,6 @@
   "nav.about_ver": "关于 · {version}",
   "nav.windows_storage": "Windows 存储设置",
   "nav.open_recycle_bin": "打开回收站",
-
   "about.title": "关于",
   "about.desc_1": "面向 Windows 开发者与本地 AI 用户的磁盘清理工具。绿色可直接删除、橙色视情况而定、红色请勿直接删除。",
   "about.desc_2": "删除前均会列出清单供确认；大文件和 AI 模型会移至回收站，缓存则直接删除。",
@@ -31,7 +29,6 @@
   "about.kofi": "在 Ko-fi 支持 TaroKit",
   "about.open_data_dir": "打开数据文件夹",
   "about.language_label": "界面语言：",
-
   "mode.overview.title": "空间总览",
   "mode.overview.subtitle": "查看磁盘容量与占用最多的文件夹。",
   "mode.growth.title": "空间变化",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "搜索文件名、路径或扩展名。",
   "mode.issues.title": "跳过的项目",
   "mode.issues.subtitle": "未计入的项目及原因：多为链接（实际文件在别处，已计入）、无权限或云端占位文件。最多显示 200 条。",
-
   "scope.label": "扫描范围",
   "scope.all_fixed": "所有本地固定磁盘",
   "scope.custom_folder": "自定义文件夹",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  无法读取容量",
   "scope.no_fixed_drives": "没有可用的固定磁盘",
   "scope.fast_scan": "NTFS MFT 快扫（需要管理员）",
-
   "card.scanned_files": "已扫描文件",
   "card.total_size": "文件总大小",
   "card.deletable": "绿色：可删除",
   "card.duplicates": "重复副本大小",
-
   "btn.start_scan": "开始扫描",
   "btn.stop": "停止",
   "btn.search": "搜索",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "确认移动",
   "btn.clear_all": "全部取消",
   "btn.select_all": "全选",
-
   "label.min_days": "至少几天",
   "label.min_gb": "最小 GB",
   "label.target_gb": "目标清理（GB）",
   "label.show": "显示",
   "label.loading": "加载中…",
   "label.calculating": "计算中…",
-
   "filter.all": "全部",
   "filter.only_green": "仅看可删除",
-  "filter.only_amber": "仅看看情况",
+  "filter.only_amber": "仅看视情况",
   "filter.only_red": "仅看不能删",
   "filter.models_all": "全部结果",
-
   "col.name": "文件名",
   "col.size": "大小",
   "col.what": "这是什么",
@@ -135,7 +126,6 @@
   "col.rank": "顺序",
   "col.plan_source": "候选来源",
   "col.estimate_bytes": "预估字节",
-
   "export.csv_type": "CSV 文件",
   "export.bytes_suffix": "（字节）",
   "export.col_path": "完整路径",
@@ -145,13 +135,11 @@
   "export.col_keep": "建议保留位置",
   "export.status": "正在导出此视图的所有结果…",
   "export.done": "已导出 {count:,} 条 · {path}",
-
   "age.lt_30": "30 天内",
   "age.30_89": "30–89 天",
   "age.90_364": "90–364 天",
   "age.gte_365": "365 天以上",
-
-  "status.initial": "选择磁盘或文件夹，然后点击开始扫描。",
+  "status.initial": "选择磁盘或文件夹，然后点击“开始扫描”。",
   "status.preparing_scan": "正在准备扫描",
   "status.preparing_scan_ellipsis": "正在准备扫描…",
   "status.comparing": "正在比对 {min_size} 以上的文件…",
@@ -159,7 +147,7 @@
   "status.scan_progress": "{method} · {rate:,.0f} 文件/秒 · 跳过 {skipped:,} 项 · {path}",
   "status.compare_progress": "比对中 · 检查 {checked:,} 条 · 确认 {groups:,} 组 · {path}",
   "status.cleanup_progress": "正在处理 {current:,} / {total:,} · {path}",
-  "status.plan_progress": "正在确认候选文件 {current:,} / {total:,} · 已凑够 {reclaimed} · {path}",
+  "status.plan_progress": "正在确认候选文件 {current:,} / {total:,} · 已累计 {reclaimed} · {path}",
   "status.scan_stopped": "扫描已停止，显示部分结果",
   "status.scan_done": "扫描完成",
   "status.scan_summary": "{label} · {elapsed:.1f} 秒 · 跳过 {skipped:,} 项 · {modes}",
@@ -180,7 +168,6 @@
   "status.making_plan": "正在估算 {volume} 的候选空间…",
   "status.auditing_models": "正在读取模型名称和工作流引用…",
   "status.rechecking_files": "正在重新确认选中的文件…",
-
   "subtitle.growth": "基准 {date} · 新增或增大 {grown} · 缩小 {smaller} · 仅统计本次可读到的文件",
   "subtitle.plan_gap": " · 尚差 {gap}",
   "subtitle.plan_met": " · 已达目标",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "包含：{sources}。浏览器若另外设置了下载位置，也会一并列入。",
   "subtitle.downloads_root_tag": "{path}（磁盘根目录）",
   "subtitle.models": "模型 {models:,} · 工作流或 PNG {workflows:,} · 缺失引用 {missing:,} · 跳过 {skipped:,}",
-
   "page.counting": "第 {page} 页 · 统计条数中…",
   "page.simple": "第 {page} 页",
   "page.full": "{page} / {pages:,} 页 · 共 {total:,} 条",
-
   "chart.title": "文件夹占用前 12 名 · 点击矩形进入",
-
   "empty.no_scan": "开始扫描后，结果将显示在这里。",
   "empty.no_match": "当前没有符合条件的项目。",
   "empty.scanning": "扫描中，当前还没有符合此视图的项目。",
   "empty.dupes": "设置最小 GB，然后点击“比对内容”。",
   "empty.models": "正在自动检测 ComfyUI；未找到时请点击“范围与比对”选择模型和工作流文件夹。",
-
   "detail.keep": "\n建议保留：{path}",
   "detail.memory_error": "\n无法读取内存信息：{error}",
   "detail.newer_model": "\n同文件夹较高版本文件名：{path}",
   "detail.multi_selected": "已选中 {count:,} 项，共 {size}。",
   "detail.compare_prefix": "比对 · {reason}",
   "detail.no_model_refs": "指定范围内未找到引用此文件名的工作流。",
-
   "dialog.cannot_open": "无法打开",
   "dialog.cannot_open_path": "无法打开路径",
   "dialog.aborted": "操作中止",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "当前位置、属性或硬链接数量不允许由此应用移动",
   "dialog.err_keep_one_copy": "请保留至少一份仍可核对内容的副本",
   "dialog.err_replaced": "文件在确认期间已被替换",
-
   "level.safe": "● 安全",
   "level.cost": "● 有重建成本",
   "level.info": "○ 仅供参考",
   "level.blocked_legend": "浅色：当前无法清理（见下方原因）",
-
   "quick.title": "一键清理",
   "quick.subtitle": "无需完整扫描。系统、浏览器、包管理器、IDE 和 AI 工具的缓存均列于此。绿色可放心清理；橙色清理后需重新下载或重建，默认不勾选；灰色仅说明位置与处理方式。",
   "quick.btn_admin": "以管理员身份重启",
@@ -283,7 +263,6 @@
   "quick.report_examples": "跳过的项目示例：",
   "quick.report_title": "清理结果",
   "quick.report_freed": "已释放 {freed}",
-
   "projects.title": "开发项目产物",
   "projects.subtitle": "类似 npkill/kondo，在代码文件夹中查找 node_modules、.venv、target、bin/obj、build 等可重建目录。仅当同级存在 package.json、Cargo.toml、*.csproj 等项目标记文件时才会列出，避免误判。",
   "projects.col_project": "项目",
@@ -298,7 +277,7 @@
   "projects.btn_add_folder": "添加文件夹…",
   "projects.label_scope": "范围",
   "projects.label_over": "超过",
-  "projects.label_stale_days": "天未动的项目视为“久未使用”",
+  "projects.label_stale_days": "天未变动的项目视为“久未使用”",
   "projects.btn_check_stale": "仅勾选久未使用的",
   "projects.legend_stale": "● 久未使用，建议清理",
   "projects.legend_recent": "● 近期在用，清理后需重装或重建",
@@ -312,7 +291,7 @@
   "projects.stopped": "已停止",
   "projects.done_label": "查找完成",
   "projects.elapsed": "{label} · {seconds:.1f} 秒",
-  "projects.done_status": "{head} · 找到 {count:,} 个文件夹 · {size}。已预勾选超过 {days} 天未动的项目。",
+  "projects.done_status": "{head} · 找到 {count:,} 个文件夹 · {size}。已预勾选超过 {days} 天未变动的项目。",
   "projects.delete_done": "删除完成 · 释放 {freed} · 未能删除 {errors:,} 项",
   "projects.partial_delete_title": "部分项目未删除",
   "projects.idle_today": "今天",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Dart 工具缓存",
   "projects.label.terraform": "Provider 与模块",
   "projects.label.composer": "Composer 依赖",
-
   "ai.title": "AI 模型",
   "ai.subtitle": "每行对应一个模型：Hugging Face 缓存、Ollama、LM Studio、ComfyUI/SD 模型文件夹和 PyTorch Hub。同名同大小的重复模型标为绿色，可删；橙色为你下载的模型，删除后需重新下载。",
   "ai.col_model": "模型",
@@ -403,9 +381,8 @@
   "ai.note_torch": "torchvision/timm 等自动下载的权重，删除后会重新下载。",
   "ai.err_no_ollama": "找不到 ollama 命令，请在 Ollama 内移除",
   "ai.err_ollama_code": "ollama rm 退出代码 {code}",
-
   "verdict.green": "可删除",
-  "verdict.amber": "看情况",
+  "verdict.amber": "视情况",
   "verdict.red": "不能删",
   "verdict.type.video": "视频",
   "verdict.type.photo": "照片与设计",
@@ -518,7 +495,6 @@
   "verdict.db_what": "数据库或数据集{cloud}",
   "verdict.db_reason": "可能是程序或项目正在使用的数据，请先确认来源。",
   "verdict.fallback_reason": "无法自动判断用途，请在资源管理器中查看。",
-
   "cleaners.safety.safe": "安全",
   "cleaners.safety.cost": "有重建成本",
   "cleaners.safety.info": "仅供参考",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · 占用中或无权限",
   "cleaners.err.cmd_code": "{cmd} 退出代码 {code}{detail}",
   "cleaners.err.recycle_win": "回收站 · Windows 错误 0x{code:08X}",
-
   "cleaners.group.windows": "Windows 系统",
   "cleaners.group.browsers": "浏览器",
   "cleaners.group.office": "Office 与 Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDE 与编辑器",
   "cleaners.group.ai": "AI 与模型",
   "cleaners.group.containers": "容器与虚拟机",
-
   "cleaners.target.user_temp.name": "用户临时文件",
   "cleaners.target.user_temp.note": "程序运行留下的临时文件。仅删除 24 小时前且未被锁定的文件，与 Windows 存储感知策略一致。",
   "cleaners.target.windows_temp.name": "Windows 临时文件",
@@ -588,7 +562,7 @@
   "cleaners.target.outlook_ost.name": "Outlook 离线邮箱（.ost）",
   "cleaners.target.outlook_ost.note": "邮箱的离线副本，删除后会完整重新同步。如需缩小，请在 Outlook“账户设置 → 更改 → 脱机保留邮件”中调短保留时长（例如 1 年）。",
   "cleaners.target.npm.name": "npm 缓存",
-  "cleaners.target.npm.note": "下载过的包压缩包。下次安装时会重新下载。",
+  "cleaners.target.npm.note": "已下载的依赖包压缩包。下次安装时会重新下载。",
   "cleaners.target.yarn.name": "Yarn 缓存",
   "cleaners.target.yarn.note": "下载过的依赖包。下次安装时会重新下载。",
   "cleaners.target.pnpm.name": "pnpm 包仓库（仅清理未被引用的包）",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "镜像、容器和构建缓存都在此虚拟磁盘中。先用 docker system df 查看，再用 docker builder prune 或 docker image prune 清理；虚拟磁盘不会自动缩小，需在 Docker Desktop 的 Troubleshoot → Clean / Purge data 或使用 Optimize-VHD 压缩。",
   "cleaners.target.wsl.name": "WSL 发行版虚拟磁盘",
   "cleaners.target.wsl.note": "在发行版内清理后，可运行 wsl --manage <发行版> --set-sparse true 让虚拟磁盘自动回收空间。",
-
   "comfy.status.direct": "有直接引用",
   "comfy.status.ambiguous": "同名待核对",
   "comfy.status.unused": "未找到直接引用",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "模型链接目标不在所选模型范围内：{target}",
   "comfy.err.link_not_in_list": "链接目标不在模型文件列表中：{target}",
   "comfy.err.json_limit": "JSON 超过 16 MiB 读取上限",
-
   "memory.dump.0": "不写入转储",
   "memory.dump.1": "完全内存转储",
   "memory.dump.2": "核心内存转储",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "休眠文件用于在休眠时保存全部内存内容，当前 {size:.1f} GB（物理内存 {ram:.0f} GB）。",
   "memory.hiber_2": "不用“休眠”功能：以管理员身份运行 powercfg /h off，文件会立刻消失（同时关闭“快速启动”，开机会慢几秒）。",
   "memory.hiber_3": "只想保留快速启动：运行 powercfg /h /type reduced，体积大约缩减一半。",
-
   "engine.link.dir": "文件夹联接",
   "engine.link.file": "符号链接",
   "engine.link.with_target": "{kind} → {target}。实际文件位于目标位置，扫描到该处时已计入，此处跳过以免重复计算。",
@@ -729,7 +700,7 @@
   "engine.err.replaced_during_compare": "比对期间文件已被替换",
   "engine.err.replaced_after_sample": "采样后文件已被替换",
   "engine.err.baseline_version": "基准文件版本不兼容",
-  "engine.err.baseline_roots": "基准与本次扫描的磁盘或文件夹范围不同，请使用相同范围重扫",
+  "engine.err.baseline_roots": "基准与本次扫描的磁盘或文件夹范围不同，请使用相同范围重新扫描",
   "engine.err.baseline_read": "无法读取磁盘巡览基准文件。{error}",
   "engine.err.plan_eligibility": "清理资格已变更",
   "engine.growth.new": "新增",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "变小",
   "engine.plan.deletable": "可删除",
   "engine.plan.duplicate": "重复副本",
-
   "ntfs.err.local_only": "MFT 快扫仅支持本地磁盘",
   "ntfs.err.non_ntfs": "{fs} 使用常规扫描",
   "ntfs.err.need_31": "需要 NTFS 3.1",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "$MFT 扫描不完整",
   "ntfs.err.ext_mismatch": "MFT 扩展记录与主记录不一致",
   "ntfs.err.dup_path": "MFT 路径重复，磁盘可能正在变更",
-
   "windows.downloads_label": "Windows 下载",
   "windows.shell_error": "Windows Shell 错误 0x{code:08X}",
-  "windows.recycle_cancelled": "回收站操作已取消，或 Windows 无法移动此文件"
+  "windows.recycle_cancelled": "回收站操作已取消，或 Windows 无法移动此文件",
+  "breadcrumb.all_drives": "所有磁盘",
+  "col.disk_total": "总容量",
+  "col.disk_used": "已使用",
+  "col.disk_free": "剩余空间",
+  "col.disk_usage": "使用率",
+  "col.scanned_size": "已扫描大小",
+  "col.share": "占比",
+  "chart.drives_title": "磁盘容量总览 · 点击磁盘查看文件夹",
+  "chart.drive_stats": "已用 {used}（{pct:.1f}%） · 剩余 {free} · 总容量 {total}",
+  "chart.legend_scanned": "已扫描文件",
+  "chart.legend_other": "系统／未扫描",
+  "chart.legend_free": "剩余空间",
+  "chart.tooltip_folder": "{name}\n大小：{size}（占当前层 {pct:.1f}%） · {count:,} 个文件",
+  "chart.tooltip_drive": "{name}\n总容量：{total} · 已用：{used}（{pct:.1f}%） · 剩余：{free}\n已扫描：{scanned} · {count:,} 个文件"
 }

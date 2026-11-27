@@ -7,12 +7,11 @@
   "app.startup_failed": "시작 실패",
   "app.win_only": "이 프로그램은 Windows 10 또는 11이 필요합니다.",
   "app.version": "버전 {version}",
-
   "lang.label": "언어",
   "lang.auto": "자동 (Windows 설정 따름)",
   "lang.restart_title": "언어 설정 적용",
   "lang.restart_prompt": "언어 설정이 \"{name}\"(으)로 저장되었습니다.\n새 언어를 적용하려면 지금 앱을 다시 시작할까요?",
-
+  "lang.busy_msg": "현재 작업이 끝난 후 언어를 변경해 주세요.",
   "nav.section.clean": "정리",
   "nav.section.analyze": "디스크 분석 (스캔 필요)",
   "nav.quick": "원클릭 정리",
@@ -22,7 +21,6 @@
   "nav.about_ver": "정보 · {version}",
   "nav.windows_storage": "Windows 저장소",
   "nav.open_recycle_bin": "휴지통 열기",
-
   "about.title": "정보",
   "about.desc_1": "Windows 개발자와 로컬 AI 사용자를 위한 디스크 정리 도구입니다. 초록색은 안전하게 삭제 가능, 주황색은 필요에 따라 판단, 빨간색은 직접 삭제하지 마세요.",
   "about.desc_2": "삭제 전 항상 확인 목록을 표시합니다. 대용량 파일과 AI 모델은 휴지통으로 이동되며, 캐시는 즉시 삭제됩니다.",
@@ -31,7 +29,6 @@
   "about.kofi": "Ko-fi에서 TaroKit 후원하기",
   "about.open_data_dir": "데이터 폴더 열기",
   "about.language_label": "인터페이스 언어:",
-
   "mode.overview.title": "공간 개요",
   "mode.overview.subtitle": "저장소 사용량과 가장 용량이 큰 폴더를 확인합니다.",
   "mode.growth.title": "공간 변화",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "파일명, 경로 또는 확장자로 검색합니다.",
   "mode.issues.title": "건너뛴 항목",
   "mode.issues.subtitle": "집계에서 제외된 항목과 사유입니다. 주로 링크(실제 위치에서 이미 집계됨), 권한 없음 또는 클라우드 전용 파일입니다. 최대 200개까지 표시됩니다.",
-
   "scope.label": "스캔 범위",
   "scope.all_fixed": "모든 로컬 고정 드라이브",
   "scope.custom_folder": "사용자 지정 폴더",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  용량을 읽을 수 없음",
   "scope.no_fixed_drives": "사용 가능한 고정 드라이브가 없습니다",
   "scope.fast_scan": "NTFS MFT 빠른 스캔 (관리자 권한 필요)",
-
   "card.scanned_files": "스캔된 파일",
   "card.total_size": "총 크기",
   "card.deletable": "초록: 삭제 가능",
   "card.duplicates": "중복 사본 크기",
-
   "btn.start_scan": "스캔 시작",
   "btn.stop": "중지",
   "btn.search": "검색",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "휴지통으로 이동",
   "btn.clear_all": "모두 해제",
   "btn.select_all": "모두 선택",
-
   "label.min_days": "최소 일수",
   "label.min_gb": "최소 GB",
   "label.target_gb": "확보 목표 (GB)",
   "label.show": "표시",
   "label.loading": "불러오는 중…",
   "label.calculating": "계산 중…",
-
   "filter.all": "전체",
   "filter.only_green": "삭제 가능만",
   "filter.only_amber": "확인 필요만",
   "filter.only_red": "삭제 금지만",
   "filter.models_all": "전체 결과",
-
   "col.name": "이름",
   "col.size": "크기",
   "col.what": "파일 설명",
@@ -135,7 +126,6 @@
   "col.rank": "순위",
   "col.plan_source": "후보 출처",
   "col.estimate_bytes": "예상 바이트",
-
   "export.csv_type": "CSV 파일",
   "export.bytes_suffix": " (바이트)",
   "export.col_path": "전체 경로",
@@ -145,12 +135,10 @@
   "export.col_keep": "보존 권장 위치",
   "export.status": "현재 보기의 모든 결과를 내보내는 중…",
   "export.done": "{count:,}개 항목 내보내기 완료 · {path}",
-
   "age.lt_30": "30일 미만",
   "age.30_89": "30–89일",
   "age.90_364": "90–364일",
   "age.gte_365": "365일 이상",
-
   "status.initial": "드라이브 또는 폴더를 선택한 뒤 '스캔 시작'을 클릭하세요.",
   "status.preparing_scan": "스캔 준비 중",
   "status.preparing_scan_ellipsis": "스캔 준비 중…",
@@ -180,7 +168,6 @@
   "status.making_plan": "{volume}의 확보 가능 공간 계산 중…",
   "status.auditing_models": "모델 이름과 워크플로 참조 읽는 중…",
   "status.rechecking_files": "선택한 파일을 다시 확인하는 중…",
-
   "subtitle.growth": "기준선 {date} · 추가/증가 {grown} · 감소 {smaller} · 이번 스캔에서 읽을 수 있는 파일만 집계",
   "subtitle.plan_gap": " · {gap} 부족",
   "subtitle.plan_met": " · 목표 달성",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "포함: {sources}. 브라우저에 별도로 지정된 다운로드 위치도 함께 포함됩니다.",
   "subtitle.downloads_root_tag": "{path} (드라이브 루트)",
   "subtitle.models": "모델 {models:,} · 워크플로/PNG {workflows:,} · 누락된 참조 {missing:,} · 건너뜀 {skipped:,}",
-
   "page.counting": "{page}페이지 · 항목 수 계산 중…",
   "page.simple": "{page}페이지",
   "page.full": "{page} / {pages:,}페이지 · 총 {total:,}개",
-
   "chart.title": "상위 12개 폴더 · 사각형을 클릭하여 들어가기",
-
   "empty.no_scan": "스캔을 시작하면 결과가 여기에 표시됩니다.",
   "empty.no_match": "현재 조건에 일치하는 항목이 없습니다.",
   "empty.scanning": "스캔 중입니다. 이 보기에 해당하는 항목이 아직 없습니다.",
   "empty.dupes": "최소 GB를 설정한 뒤 '내용 비교'를 클릭하세요.",
   "empty.models": "ComfyUI 자동 감지 중… 찾지 못한 경우 '폴더 및 대조'를 눌러 모델과 워크플로 폴더를 선택하세요.",
-
   "detail.keep": "\n보존 권장: {path}",
   "detail.memory_error": "\n메모리 정보를 읽을 수 없음: {error}",
   "detail.newer_model": "\n같은 폴더의 상위 버전 파일: {path}",
   "detail.multi_selected": "{count:,}개 항목 선택됨, 총 {size}.",
   "detail.compare_prefix": "비교 · {reason}",
   "detail.no_model_refs": "지정된 범위에서 이 파일명을 참조하는 워크플로를 찾지 못했습니다.",
-
   "dialog.cannot_open": "열 수 없음",
   "dialog.cannot_open_path": "경로를 열 수 없음",
   "dialog.aborted": "작업 중단됨",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "현재 위치, 속성 또는 하드 링크 수 때문에 이 앱에서 이동할 수 없습니다",
   "dialog.err_keep_one_copy": "내용을 검증할 수 있는 중복 사본을 최소 1개는 남겨두세요",
   "dialog.err_replaced": "확인하는 동안 파일이 교체되었습니다",
-
   "level.safe": "● 안전",
   "level.cost": "● 재빌드 비용 있음",
   "level.info": "○ 참고용",
   "level.blocked_legend": "흐리게 표시됨: 현재 정리 불가 (아래 사유 확인)",
-
   "quick.title": "원클릭 정리",
   "quick.subtitle": "전체 스캔이 필요 없습니다. Windows, 브라우저, 패키지 관리자, IDE, AI 도구의 주요 캐시가 나열됩니다. 초록색은 안심하고 정리 가능, 주황색은 재다운로드나 재빌드가 필요해 기본 해제됨, 회색은 위치와 처리 방법만 안내합니다.",
   "quick.btn_admin": "관리자 권한으로 다시 시작",
@@ -283,7 +263,6 @@
   "quick.report_examples": "건너뛴 항목 예시:",
   "quick.report_title": "정리 결과",
   "quick.report_freed": "{freed} 확보됨",
-
   "projects.title": "개발 프로젝트 산출물",
   "projects.subtitle": "npkill/kondo처럼 코드 폴더에서 node_modules, .venv, target, bin/obj, build 등 재생성 가능한 폴더를 찾습니다. 오탐을 막기 위해 package.json, Cargo.toml, *.csproj 등 프로젝트 파일이 옆에 있을 때만 표시합니다.",
   "projects.col_project": "프로젝트",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Dart 도구 캐시",
   "projects.label.terraform": "프로바이더 및 모듈",
   "projects.label.composer": "Composer 의존성",
-
   "ai.title": "AI 모델",
   "ai.subtitle": "모델당 한 줄로 표시합니다: Hugging Face 캐시, Ollama, LM Studio, ComfyUI/SD 모델 폴더 및 PyTorch Hub. 이름과 크기가 같은 중복 모델은 초록색(삭제 가능), 주황색은 삭제 시 다시 다운로드해야 하는 모델입니다.",
   "ai.col_model": "모델",
@@ -403,7 +381,6 @@
   "ai.note_torch": "torchvision/timm 등에서 자동 다운로드한 가중치입니다. 삭제 후 필요 시 다시 다운로드됩니다.",
   "ai.err_no_ollama": "ollama 명령을 찾을 수 없습니다. Ollama 앱 내에서 제거하세요",
   "ai.err_ollama_code": "ollama rm 종료 코드 {code}",
-
   "verdict.green": "삭제 가능",
   "verdict.amber": "확인 필요",
   "verdict.red": "삭제 금지",
@@ -518,7 +495,6 @@
   "verdict.db_what": "데이터베이스 또는 데이터셋{cloud}",
   "verdict.db_reason": "앱이나 프로젝트에서 사용 중인 데이터일 수 있습니다. 먼저 출처를 확인하세요.",
   "verdict.fallback_reason": "용도를 자동으로 판별할 수 없습니다. 탐색기에서 확인하세요.",
-
   "cleaners.safety.safe": "안전",
   "cleaners.safety.cost": "재빌드 비용 있음",
   "cleaners.safety.info": "참고용",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · 사용 중이거나 권한 없음",
   "cleaners.err.cmd_code": "{cmd} 종료 코드 {code}{detail}",
   "cleaners.err.recycle_win": "휴지통 · Windows 오류 0x{code:08X}",
-
   "cleaners.group.windows": "Windows 시스템",
   "cleaners.group.browsers": "브라우저",
   "cleaners.group.office": "Office 및 Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDE 및 편집기",
   "cleaners.group.ai": "AI 및 모델",
   "cleaners.group.containers": "컨테이너 및 가상 머신",
-
   "cleaners.target.user_temp.name": "사용자 임시 파일",
   "cleaners.target.user_temp.note": "앱 실행 중 남긴 임시 파일입니다. Windows 저장소 센스와 동일하게 24시간이 지났고 잠겨 있지 않은 파일만 삭제합니다.",
   "cleaners.target.windows_temp.name": "Windows 임시 파일",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "이미지, 컨테이너, 빌드 캐시가 모두 이 가상 디스크에 저장됩니다. docker system df로 확인하고 docker builder prune / docker image prune으로 정리한 뒤, Docker Desktop의 Troubleshoot → Clean / Purge data 또는 Optimize-VHD로 압축하세요.",
   "cleaners.target.wsl.name": "WSL 배포판 가상 디스크",
   "cleaners.target.wsl.note": "배포판 내부를 정리한 뒤 wsl --manage <배포판> --set-sparse true를 실행하면 VHDX가 자동으로 공간을 회수합니다.",
-
   "comfy.status.direct": "직접 참조됨",
   "comfy.status.ambiguous": "동일 이름 (확인 필요)",
   "comfy.status.unused": "직접 참조 없음",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "모델 링크 대상이 선택한 모델 폴더 범위를 벗어남: {target}",
   "comfy.err.link_not_in_list": "링크 대상이 모델 파일 목록에 없음: {target}",
   "comfy.err.json_limit": "JSON이 16 MiB 읽기 제한을 초과함",
-
   "memory.dump.0": "덤프 기록 안 함",
   "memory.dump.1": "전체 메모리 덤프",
   "memory.dump.2": "커널 메모리 덤프",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "최대 절전 모드 파일은 절전 시 RAM 전체 내용을 저장합니다. 현재 {size:.1f} GB (실제 RAM {ram:.0f} GB).",
   "memory.hiber_2": "'최대 절전 모드'를 쓰지 않는 경우: 관리자 권한으로 powercfg /h off를 실행하면 파일이 즉시 사라집니다('빠른 시작'도 꺼져 부팅이 몇 초 느려질 수 있음).",
   "memory.hiber_3": "빠른 시작만 유지하려면: powercfg /h /type reduced를 실행하면 크기가 약 절반으로 줄어듭니다.",
-
   "engine.link.dir": "폴더 링크",
   "engine.link.file": "심볼릭 링크",
   "engine.link.with_target": "{kind} → {target}. 실제 파일은 대상 위치에 있으며 그곳을 스캔할 때 이미 집계되므로 중복 계산을 피하기 위해 건너뜁니다.",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "감소",
   "engine.plan.deletable": "삭제 가능",
   "engine.plan.duplicate": "중복 사본",
-
   "ntfs.err.local_only": "MFT 빠른 스캔은 로컬 드라이브만 지원합니다",
   "ntfs.err.non_ntfs": "{fs}에서는 일반 스캔을 사용합니다",
   "ntfs.err.need_31": "NTFS 3.1이 필요합니다",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "불완전한 $MFT 스캔",
   "ntfs.err.ext_mismatch": "MFT 확장 레코드가 기본 레코드와 일치하지 않음",
   "ntfs.err.dup_path": "중복된 MFT 경로. 볼륨이 변경 중일 수 있음",
-
   "windows.downloads_label": "Windows 다운로드",
   "windows.shell_error": "Windows Shell 오류 0x{code:08X}",
-  "windows.recycle_cancelled": "휴지통 작업이 취소되었거나 Windows에서 이 파일을 이동할 수 없습니다"
+  "windows.recycle_cancelled": "휴지통 작업이 취소되었거나 Windows에서 이 파일을 이동할 수 없습니다",
+  "breadcrumb.all_drives": "모든 드라이브",
+  "col.disk_total": "전체 용량",
+  "col.disk_used": "사용 중",
+  "col.disk_free": "남은 공간",
+  "col.disk_usage": "사용률",
+  "col.scanned_size": "스캔된 크기",
+  "col.share": "비중",
+  "chart.drives_title": "드라이브 용량 개요 · 클릭하여 폴더 보기",
+  "chart.drive_stats": "사용 {used} ({pct:.1f}%) · 남음 {free} · 전체 {total}",
+  "chart.legend_scanned": "스캔된 파일",
+  "chart.legend_other": "시스템 / 미스캔",
+  "chart.legend_free": "남은 공간",
+  "chart.tooltip_folder": "{name}\n크기: {size} (현재 위치의 {pct:.1f}%) · {count:,}개 파일",
+  "chart.tooltip_drive": "{name}\n전체: {total} · 사용: {used} ({pct:.1f}%) · 남음: {free}\n스캔됨: {scanned} · {count:,}개 파일"
 }

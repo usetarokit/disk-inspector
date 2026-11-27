@@ -8,8 +8,8 @@ from tkinter import messagebox, ttk
 
 import aimodels
 import windows
-from devpages import (BG, FONT, INK, LEVELS, OFF, ON, Page, chip, confirm, load_cache, pretty, save_cache,
-                      stamp)
+from devpages import (BG, INK, LEVELS, OFF, ON, Page, chip, confirm, load_cache, pretty, save_cache,
+                      stamp, ui_font)
 from i18n import t
 
 
@@ -55,7 +55,7 @@ class AiModels(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, 'bold'), anchor='w')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(ui_font(), 10, 'bold'), anchor='w')
         self.summary.pack(side='left')
         self.delete_button = ttk.Button(row, text=t('ai.btn_remove'), style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')

@@ -7,12 +7,11 @@
   "app.startup_failed": "Falha ao Iniciar",
   "app.win_only": "Este aplicativo requer Windows 10 ou 11.",
   "app.version": "Versão {version}",
-
   "lang.label": "Idioma",
   "lang.auto": "Automático (Windows)",
   "lang.restart_title": "Aplicar Idioma",
   "lang.restart_prompt": "Idioma salvo como \"{name}\".\nReiniciar o aplicativo agora para aplicar o novo idioma?",
-
+  "lang.busy_msg": "Aguarde a conclusão da tarefa atual antes de trocar o idioma.",
   "nav.section.clean": "Limpeza",
   "nav.section.analyze": "Análise de Disco (Verificação)",
   "nav.quick": "Limpeza Rápida",
@@ -22,7 +21,6 @@
   "nav.about_ver": "Sobre · {version}",
   "nav.windows_storage": "Armazenamento do Windows",
   "nav.open_recycle_bin": "Abrir Lixeira",
-
   "about.title": "Sobre",
   "about.desc_1": "Ferramenta de limpeza de disco para desenvolvedores Windows e usuários de IA local. Verde pode excluir, âmbar depende do seu uso, vermelho não deve ser excluído diretamente.",
   "about.desc_2": "Toda exclusão exibe uma lista de confirmação antes. Arquivos grandes e modelos de IA vão para a Lixeira; caches são excluídos diretamente.",
@@ -31,7 +29,6 @@
   "about.kofi": "Apoie o TaroKit no Ko-fi",
   "about.open_data_dir": "Abrir Pasta de Dados",
   "about.language_label": "Idioma da Interface:",
-
   "mode.overview.title": "Visão Geral do Espaço",
   "mode.overview.subtitle": "Inspecione o uso de armazenamento e as maiores pastas.",
   "mode.growth.title": "Crescimento de Espaço",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "Pesquise por nome de arquivo, caminho ou extensão.",
   "mode.issues.title": "Itens Ignorados",
   "mode.issues.subtitle": "Itens excluídos e motivos: geralmente links (arquivos reais contados no destino), acesso negado ou espaços reservados na nuvem. Até 200 exibidos.",
-
   "scope.label": "Escopo da Verificação",
   "scope.all_fixed": "Todas as Unidades Fixas Locais",
   "scope.custom_folder": "Pasta Personalizada",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  Não foi possível ler a capacidade",
   "scope.no_fixed_drives": "Nenhuma unidade fixa disponível",
   "scope.fast_scan": "Varredura Rápida NTFS MFT (Admin)",
-
   "card.scanned_files": "Arquivos Verificados",
   "card.total_size": "Tamanho Total",
   "card.deletable": "Verde: Excluível",
   "card.duplicates": "Cópias Duplicadas",
-
   "btn.start_scan": "Iniciar Verificação",
   "btn.stop": "Parar",
   "btn.search": "Pesquisar",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "Mover para a Lixeira",
   "btn.clear_all": "Limpar Tudo",
   "btn.select_all": "Selecionar Tudo",
-
   "label.min_days": "Mín. Dias",
   "label.min_gb": "Mín. GB",
   "label.target_gb": "Meta (GB)",
   "label.show": "Mostrar",
   "label.loading": "Carregando…",
   "label.calculating": "Calculando…",
-
   "filter.all": "Todos",
   "filter.only_green": "Somente Excluíveis",
   "filter.only_amber": "Somente Revisar",
   "filter.only_red": "Somente Manter",
   "filter.models_all": "Todos os Resultados",
-
   "col.name": "Nome",
   "col.size": "Tamanho",
   "col.what": "O que é",
@@ -135,7 +126,6 @@
   "col.rank": "Ordem",
   "col.plan_source": "Origem",
   "col.estimate_bytes": "Estimativa",
-
   "export.csv_type": "Arquivos CSV",
   "export.bytes_suffix": " (bytes)",
   "export.col_path": "Caminho Completo",
@@ -145,12 +135,10 @@
   "export.col_keep": "Cópia Mantida",
   "export.status": "Exportando todos os resultados desta visualização…",
   "export.done": "{count:,} linhas exportadas · {path}",
-
   "age.lt_30": "< 30 dias",
   "age.30_89": "30–89 dias",
   "age.90_364": "90–364 dias",
   "age.gte_365": "365+ dias",
-
   "status.initial": "Selecione uma unidade ou pasta e clique em Iniciar Verificação.",
   "status.preparing_scan": "Preparando verificação",
   "status.preparing_scan_ellipsis": "Preparando verificação…",
@@ -180,7 +168,6 @@
   "status.making_plan": "Estimando espaço recuperável em {volume}…",
   "status.auditing_models": "Analisando nomes de modelos e referências de workflows…",
   "status.rechecking_files": "Reverificando arquivos selecionados…",
-
   "subtitle.growth": "Linha de base {date} · Adicionados/Aumentados {grown} · Reduzidos {smaller} · Somente arquivos legíveis nesta verificação",
   "subtitle.plan_gap": " · Faltam {gap}",
   "subtitle.plan_met": " · Meta atingida",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "Inclui: {sources}. Pastas de download personalizadas do navegador também são incluídas.",
   "subtitle.downloads_root_tag": "{path} (Raiz da unidade)",
   "subtitle.models": "Modelos {models:,} · Workflows/PNGs {workflows:,} · Refs ausentes {missing:,} · Ignorados {skipped:,}",
-
   "page.counting": "Página {page} · Contando…",
   "page.simple": "Página {page}",
   "page.full": "Página {page} / {pages:,} · {total:,} itens",
-
   "chart.title": "Top 12 Pastas · Clique em um bloco para abrir",
-
   "empty.no_scan": "Os resultados aparecerão aqui após iniciar uma verificação.",
   "empty.no_match": "Nenhum item corresponde ao filtro atual.",
   "empty.scanning": "Verificando… ainda não há itens correspondentes para esta visualização.",
   "empty.dupes": "Defina o Mín. GB e clique em Comparar.",
   "empty.models": "Detectando ComfyUI automaticamente… ou clique em Pastas e Auditoria para escolher pastas de modelos e workflows.",
-
   "detail.keep": "\nCópia mantida: {path}",
   "detail.memory_error": "\nNão foi possível ler informações de memória: {error}",
   "detail.newer_model": "\nVersão mais recente na mesma pasta: {path}",
   "detail.multi_selected": "{count:,} itens selecionados, total {size}.",
   "detail.compare_prefix": "Comparação · {reason}",
   "detail.no_model_refs": "Nenhum workflow nas pastas selecionadas referencia este nome de arquivo.",
-
   "dialog.cannot_open": "Não Foi Possível Abrir",
   "dialog.cannot_open_path": "Não Foi Possível Abrir o Caminho",
   "dialog.aborted": "Operação Abortada",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "O local atual, atributos ou hard links impedem a movimentação por este aplicativo",
   "dialog.err_keep_one_copy": "Mantenha pelo menos uma cópia duplicada verificável",
   "dialog.err_replaced": "O arquivo foi substituído durante a verificação",
-
   "level.safe": "● Seguro",
   "level.cost": "● Custo de Reconstrução",
   "level.info": "○ Apenas Informativo",
   "level.blocked_legend": "Esmaecido: Indisponível no momento (veja o motivo abaixo)",
-
   "quick.title": "Limpeza Rápida",
   "quick.subtitle": "Não precisa de verificação completa. Caches conhecidos do Windows, navegadores, gerenciadores de pacotes, IDEs e ferramentas de IA estão listados aqui. Verde é seguro limpar; âmbar exige novo download ou reconstrução (desmarcado por padrão); cinza é apenas informativo.",
   "quick.btn_admin": "Reiniciar como Admin",
@@ -283,7 +263,6 @@
   "quick.report_examples": "Exemplos de itens ignorados:",
   "quick.report_title": "Relatório de Limpeza",
   "quick.report_freed": "Liberado {freed}",
-
   "projects.title": "Artefatos de Projetos de Dev",
   "projects.subtitle": "Como npkill/kondo, encontra pastas reconstruíveis como node_modules, .venv, target, bin/obj e build dentro das suas pastas de código. Só são listadas quando há um arquivo de projeto (package.json, Cargo.toml, *.csproj etc.) ao lado.",
   "projects.col_project": "Projeto",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Cache de Ferramentas Dart",
   "projects.label.terraform": "Providers e Módulos",
   "projects.label.composer": "Dependências do Composer",
-
   "ai.title": "Modelos de IA",
   "ai.subtitle": "Uma linha por modelo: cache do Hugging Face, Ollama, LM Studio, pastas de modelos do ComfyUI/SD e PyTorch Hub. Duplicatas idênticas (mesmo nome e tamanho) aparecem em verde; modelos em âmbar precisam ser baixados novamente se removidos.",
   "ai.col_model": "Modelo",
@@ -403,7 +381,6 @@
   "ai.note_torch": "Pesos baixados automaticamente pelo torchvision/timm; serão baixados novamente se excluídos.",
   "ai.err_no_ollama": "Comando ollama não encontrado; remova diretamente no Ollama",
   "ai.err_ollama_code": "ollama rm encerrou com código {code}",
-
   "verdict.green": "Excluível",
   "verdict.amber": "Revisar",
   "verdict.red": "Manter",
@@ -518,7 +495,6 @@
   "verdict.db_what": "Banco de Dados ou Dataset{cloud}",
   "verdict.db_reason": "Pode estar em uso ativo por um aplicativo ou projeto; verifique a origem primeiro.",
   "verdict.fallback_reason": "Não foi possível determinar a finalidade automaticamente; inspecione no Explorador.",
-
   "cleaners.safety.safe": "Seguro",
   "cleaners.safety.cost": "Custo de Reconstrução",
   "cleaners.safety.info": "Apenas Informativo",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · Em uso ou acesso negado",
   "cleaners.err.cmd_code": "{cmd} encerrou com código {code}{detail}",
   "cleaners.err.recycle_win": "Lixeira · Erro do Windows 0x{code:08X}",
-
   "cleaners.group.windows": "Sistema Windows",
   "cleaners.group.browsers": "Navegadores",
   "cleaners.group.office": "Office e Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDEs e Editores",
   "cleaners.group.ai": "IA e Modelos",
   "cleaners.group.containers": "Contêineres e VMs",
-
   "cleaners.target.user_temp.name": "Arquivos Temporários do Usuário",
   "cleaners.target.user_temp.note": "Arquivos temporários deixados por aplicativos. Exclui apenas arquivos desbloqueados com mais de 24 horas, igual ao Sensor de Armazenamento do Windows.",
   "cleaners.target.windows_temp.name": "Arquivos Temporários do Windows",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "Armazena todas as imagens, contêineres e caches de build. Verifique com docker system df, limpe via docker builder prune / image prune e compacte em Docker Desktop Troubleshoot > Clean / Purge data ou Optimize-VHD.",
   "cleaners.target.wsl.name": "Disco Virtual de Distro WSL",
   "cleaners.target.wsl.note": "Após limpar dentro da distro, execute wsl --manage <distro> --set-sparse true para que o VHDX recupere espaço automaticamente.",
-
   "comfy.status.direct": "Referenciado Diretamente",
   "comfy.status.ambiguous": "Mesmo Nome (Verificar)",
   "comfy.status.unused": "Sem Referência Direta",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "O destino do link do modelo está fora das pastas de modelos selecionadas: {target}",
   "comfy.err.link_not_in_list": "O destino do link não está na lista de arquivos de modelos: {target}",
   "comfy.err.json_limit": "JSON excede o limite de leitura de 16 MiB",
-
   "memory.dump.0": "Nenhum",
   "memory.dump.1": "Despejo de Memória Completo",
   "memory.dump.2": "Despejo de Memória do Kernel",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "O arquivo de hibernação salva o conteúdo da RAM durante a hibernação; atualmente {size:.1f} GB (RAM: {ram:.0f} GB).",
   "memory.hiber_2": "Não usa Hibernação: execute powercfg /h off como Administrador para remover imediatamente (também desativa a Inicialização rápida, adicionando alguns segundos ao boot).",
   "memory.hiber_3": "Manter só a Inicialização rápida: execute powercfg /h /type reduced para cortar o tamanho quase pela metade.",
-
   "engine.link.dir": "Junção/link de pasta",
   "engine.link.file": "Link simbólico",
   "engine.link.with_target": "{kind} → {target}. Os arquivos reais ficam no destino e já são contados lá; ignorado aqui para evitar contagem duplicada.",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "Diminuiu",
   "engine.plan.deletable": "Excluível",
   "engine.plan.duplicate": "Duplicado",
-
   "ntfs.err.local_only": "A varredura rápida MFT suporta apenas unidades locais",
   "ntfs.err.non_ntfs": "{fs} usa verificação padrão",
   "ntfs.err.need_31": "Requer NTFS 3.1",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "Varredura $MFT incompleta",
   "ntfs.err.ext_mismatch": "Registros de extensão MFT não correspondem aos registros base",
   "ntfs.err.dup_path": "Caminho MFT duplicado; o volume pode estar sendo alterado",
-
   "windows.downloads_label": "Downloads do Windows",
   "windows.shell_error": "Erro do Windows Shell 0x{code:08X}",
-  "windows.recycle_cancelled": "Operação da Lixeira cancelada ou o Windows não pode mover este arquivo"
+  "windows.recycle_cancelled": "Operação da Lixeira cancelada ou o Windows não pode mover este arquivo",
+  "breadcrumb.all_drives": "Todas as unidades",
+  "col.disk_total": "Capacidade total",
+  "col.disk_used": "Usado",
+  "col.disk_free": "Livre",
+  "col.disk_usage": "Uso",
+  "col.scanned_size": "Tamanho verificado",
+  "col.share": "Participação",
+  "chart.drives_title": "Visão geral das unidades · Clique em uma unidade para abrir",
+  "chart.drive_stats": "Usado {used} ({pct:.1f}%) · Livre {free} · Total {total}",
+  "chart.legend_scanned": "Arquivos verificados",
+  "chart.legend_other": "Sistema / Não verificado",
+  "chart.legend_free": "Espaço livre",
+  "chart.tooltip_folder": "{name}\nTamanho: {size} ({pct:.1f}% deste nível) · {count:,} arquivos",
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Livre: {free}\nVerificado: {scanned} · {count:,} arquivos"
 }

@@ -7,12 +7,11 @@
   "app.startup_failed": "起動に失敗しました",
   "app.win_only": "このアプリには Windows 10 または 11 が必要です。",
   "app.version": "バージョン {version}",
-
   "lang.label": "言語",
   "lang.auto": "自動（Windows に合わせる）",
   "lang.restart_title": "言語設定を適用",
   "lang.restart_prompt": "言語設定を「{name}」に保存しました。\n今すぐアプリを再起動して新しい言語を適用しますか？",
-
+  "lang.busy_msg": "現在の処理が完了してから言語を切り替えてください。",
   "nav.section.clean": "クリーンアップ",
   "nav.section.analyze": "ディスク分析（要スキャン）",
   "nav.quick": "ワンクリック掃除",
@@ -22,7 +21,6 @@
   "nav.about_ver": "情報 · {version}",
   "nav.windows_storage": "Windows ストレージ",
   "nav.open_recycle_bin": "ごみ箱を開く",
-
   "about.title": "このアプリについて",
   "about.desc_1": "Windows 開発者およびローカル AI ユーザー向けのディスク整理ツールです。緑は削除可、オレンジは要確認、赤は直接削除しないでください。",
   "about.desc_2": "削除前には必ず確認リストを表示します。大きなファイルや AI モデルはごみ箱へ移動し、キャッシュは直接削除します。",
@@ -31,7 +29,6 @@
   "about.kofi": "Ko-fi で TaroKit を支援",
   "about.open_data_dir": "データフォルダーを開く",
   "about.language_label": "表示言語：",
-
   "mode.overview.title": "容量の概要",
   "mode.overview.subtitle": "ディスク使用量と容量を多く占めているフォルダーを確認します。",
   "mode.growth.title": "容量の変化",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "ファイル名、パス、または拡張子で検索します。",
   "mode.issues.title": "スキップされた項目",
   "mode.issues.subtitle": "集計から除外された項目と理由（多くはリンク先で集計済みのリンク、アクセス拒否、クラウドプレースホルダーなど）。最大 200 件表示します。",
-
   "scope.label": "スキャン範囲",
   "scope.all_fixed": "すべてのローカル固定ドライブ",
   "scope.custom_folder": "カスタムフォルダー",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  容量を読み取れません",
   "scope.no_fixed_drives": "利用可能な固定ドライブがありません",
   "scope.fast_scan": "NTFS MFT 高速スキャン（管理者が必要）",
-
   "card.scanned_files": "スキャン済みファイル",
   "card.total_size": "合計サイズ",
   "card.deletable": "緑：削除可能",
   "card.duplicates": "重複コピーの容量",
-
   "btn.start_scan": "スキャン開始",
   "btn.stop": "停止",
   "btn.search": "検索",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "ごみ箱へ移動",
   "btn.clear_all": "すべて解除",
   "btn.select_all": "すべて選択",
-
   "label.min_days": "最小日数",
   "label.min_gb": "最小 GB",
   "label.target_gb": "目標削減量（GB）",
   "label.show": "表示",
   "label.loading": "読み込み中…",
   "label.calculating": "計算中…",
-
   "filter.all": "すべて",
   "filter.only_green": "削除可能のみ",
   "filter.only_amber": "要確認のみ",
   "filter.only_red": "削除不可のみ",
   "filter.models_all": "すべての結果",
-
   "col.name": "ファイル名",
   "col.size": "サイズ",
   "col.what": "種別・内容",
@@ -135,7 +126,6 @@
   "col.rank": "順",
   "col.plan_source": "候補元",
   "col.estimate_bytes": "推定解放バイト",
-
   "export.csv_type": "CSV ファイル",
   "export.bytes_suffix": "（バイト）",
   "export.col_path": "フルパス",
@@ -145,12 +135,10 @@
   "export.col_keep": "保持推奨コピー",
   "export.status": "このビューの全結果をエクスポート中…",
   "export.done": "{count:,} 件をエクスポートしました · {path}",
-
   "age.lt_30": "30 日未満",
   "age.30_89": "30–89 日",
   "age.90_364": "90–364 日",
   "age.gte_365": "365 日以上",
-
   "status.initial": "ドライブまたはフォルダーを選択し、「スキャン開始」をクリックしてください。",
   "status.preparing_scan": "スキャンを準備中",
   "status.preparing_scan_ellipsis": "スキャンを準備中…",
@@ -180,7 +168,6 @@
   "status.making_plan": "{volume} の解放可能容量を見積もり中…",
   "status.auditing_models": "モデル名とワークフロー参照を読み取り中…",
   "status.rechecking_files": "選択したファイルを再確認中…",
-
   "subtitle.growth": "ベースライン {date} · 新規／増加 {grown} · 減少 {smaller} · 今回読み取れたファイルのみ集計",
   "subtitle.plan_gap": " · あと {gap} 不足",
   "subtitle.plan_met": " · 目標達成",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "対象：{sources}。ブラウザーで別指定されたダウンロード先も含まれます。",
   "subtitle.downloads_root_tag": "{path}（ドライブルート）",
   "subtitle.models": "モデル {models:,} · ワークフロー／PNG {workflows:,} · 見つからない参照 {missing:,} · スキップ {skipped:,}",
-
   "page.counting": "{page} ページ目 · 件数を集計中…",
   "page.simple": "{page} ページ目",
   "page.full": "{page} / {pages:,} ページ · 全 {total:,} 件",
-
   "chart.title": "容量上位 12 フォルダー · クリックして中を表示",
-
   "empty.no_scan": "スキャンを開始すると、ここに結果が表示されます。",
   "empty.no_match": "現在の条件に一致する項目はありません。",
   "empty.scanning": "スキャン中… このビューに一致する項目はまだありません。",
   "empty.dupes": "最小 GB を設定して「内容を比較」をクリックしてください。",
   "empty.models": "ComfyUI を自動検出中… 見つからない場合は「範囲と照合」からモデルとワークフローのフォルダーを選択してください。",
-
   "detail.keep": "\n保持推奨コピー：{path}",
   "detail.memory_error": "\nメモリ情報を読み取れませんでした：{error}",
   "detail.newer_model": "\n同一フォルダー内の新しいバージョン：{path}",
   "detail.multi_selected": "{count:,} 件選択中、合計 {size}。",
   "detail.compare_prefix": "比較 · {reason}",
   "detail.no_model_refs": "指定範囲内にこのファイル名を参照するワークフローは見つかりませんでした。",
-
   "dialog.cannot_open": "開けません",
   "dialog.cannot_open_path": "パスを開けません",
   "dialog.aborted": "処理が中断されました",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "現在の場所、属性、またはハードリンク数によりこのアプリから移動できません",
   "dialog.err_keep_one_copy": "内容を検証できるコピーを最低 1 つ残してください",
   "dialog.err_replaced": "確認中にファイルが置き換わりました",
-
   "level.safe": "● 安全",
   "level.cost": "● 再構築コストあり",
   "level.info": "○ 情報のみ",
   "level.blocked_legend": "薄色：現在クリーンアップ不可（下の理由を参照）",
-
   "quick.title": "ワンクリック掃除",
   "quick.subtitle": "フルスキャン不要。Windows、ブラウザー、パッケージマネージャー、IDE、AI ツールのキャッシュを一覧表示します。緑は安心して削除可能、オレンジは再ダウンロードや再構築が必要（初期状態は未選択）、グレーは場所と対処法の案内のみです。",
   "quick.btn_admin": "管理者として再起動",
@@ -283,7 +263,6 @@
   "quick.report_examples": "スキップされた項目の例：",
   "quick.report_title": "クリーンアップ結果",
   "quick.report_freed": "{freed} を解放しました",
-
   "projects.title": "開発プロジェクト成果物",
   "projects.subtitle": "npkill や kondo のように、コードフォルダー内の node_modules、.venv、target、bin/obj、build など再構築可能なフォルダーを検出します。誤検出を防ぐため、package.json、Cargo.toml、*.csproj などのプロジェクトファイルが隣にある場合のみ一覧表示します。",
   "projects.col_project": "プロジェクト",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Dart ツールキャッシュ",
   "projects.label.terraform": "プロバイダーとモジュール",
   "projects.label.composer": "Composer 依存関係",
-
   "ai.title": "AI モデル",
   "ai.subtitle": "モデルごとに 1 行で表示します（Hugging Face キャッシュ、Ollama、LM Studio、ComfyUI／SD モデルフォルダー、PyTorch Hub）。同名・同サイズの重複モデルは緑（削除可）、オレンジは削除すると再ダウンロードが必要なモデルです。",
   "ai.col_model": "モデル",
@@ -403,7 +381,6 @@
   "ai.note_torch": "torchvision／timm 等が自動ダウンロードした重みです。削除後は再ダウンロードされます。",
   "ai.err_no_ollama": "ollama コマンドが見つかりません。Ollama 内で削除してください",
   "ai.err_ollama_code": "ollama rm の終了コード {code}",
-
   "verdict.green": "削除可",
   "verdict.amber": "要確認",
   "verdict.red": "削除不可",
@@ -518,7 +495,6 @@
   "verdict.db_what": "データベース／データセット{cloud}",
   "verdict.db_reason": "アプリやプロジェクトが使用中のデータの可能性があります。先に用途を確認してください。",
   "verdict.fallback_reason": "用途を自動判定できませんでした。エクスプローラーで確認してください。",
-
   "cleaners.safety.safe": "安全",
   "cleaners.safety.cost": "再構築コストあり",
   "cleaners.safety.info": "情報のみ",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · 使用中またはアクセス拒否",
   "cleaners.err.cmd_code": "{cmd} の終了コード {code}{detail}",
   "cleaners.err.recycle_win": "ごみ箱 · Windows エラー 0x{code:08X}",
-
   "cleaners.group.windows": "Windows システム",
   "cleaners.group.browsers": "ブラウザー",
   "cleaners.group.office": "Office と Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDE とエディター",
   "cleaners.group.ai": "AI とモデル",
   "cleaners.group.containers": "コンテナと仮想マシン",
-
   "cleaners.target.user_temp.name": "ユーザー一時ファイル",
   "cleaners.target.user_temp.note": "アプリが作成した一時ファイルです。Windows ストレージセンサーと同様に、24 時間より古くロックされていないファイルのみ削除します。",
   "cleaners.target.windows_temp.name": "Windows 一時ファイル",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "イメージ、コンテナ、ビルドキャッシュがすべて格納されています。docker system df で確認し、docker builder prune や docker image prune で整理後、Docker Desktop の Troubleshoot → Clean / Purge data または Optimize-VHD で圧縮してください。",
   "cleaners.target.wsl.name": "WSL ディストリビューション仮想ディスク",
   "cleaners.target.wsl.note": "ディストリビューション内で不要ファイルを削除した後、wsl --manage <ディストリビューション> --set-sparse true を実行すると VHDX が自動で容量を返還するようになります。",
-
   "comfy.status.direct": "直接参照あり",
   "comfy.status.ambiguous": "同名あり（要確認）",
   "comfy.status.unused": "直接参照なし",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "モデルのリンク先が選択したモデルフォルダー外にあります：{target}",
   "comfy.err.link_not_in_list": "リンク先がモデルファイル一覧に含まれていません：{target}",
   "comfy.err.json_limit": "JSON が 16 MiB の読み取り上限を超えています",
-
   "memory.dump.0": "なし",
   "memory.dump.1": "完全メモリダンプ",
   "memory.dump.2": "カーネルメモリダンプ",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "休止状態ファイルは休止時にメモリ内容を保存します。現在 {size:.1f} GB（物理メモリ {ram:.0f} GB）。",
   "memory.hiber_2": "「休止状態」を使わない場合：管理者で powercfg /h off を実行すると即座に削除されます（「高速スタートアップ」も無効になり起動が数秒遅くなります）。",
   "memory.hiber_3": "高速スタートアップだけ残したい場合：powercfg /h /type reduced を実行するとサイズを約半分にできます。",
-
   "engine.link.dir": "フォルダーリンク／ジャンクション",
   "engine.link.file": "シンボリックリンク",
   "engine.link.with_target": "{kind} → {target}。実体ファイルはリンク先にあり、そちらで集計済みのため重複計上を避けてスキップしました。",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "減少",
   "engine.plan.deletable": "削除可能",
   "engine.plan.duplicate": "重複コピー",
-
   "ntfs.err.local_only": "MFT 高速スキャンはローカルドライブのみ対応しています",
   "ntfs.err.non_ntfs": "{fs} は通常スキャンを使用します",
   "ntfs.err.need_31": "NTFS 3.1 が必要です",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "$MFT スキャンが不完全です",
   "ntfs.err.ext_mismatch": "MFT 拡張レコードがベースレコードと一致しません",
   "ntfs.err.dup_path": "MFT パスが重複しています。ボリュームが変更中の可能性があります",
-
   "windows.downloads_label": "Windows ダウンロード",
   "windows.shell_error": "Windows Shell エラー 0x{code:08X}",
-  "windows.recycle_cancelled": "ごみ箱操作がキャンセルされたか、Windows がこのファイルを移動できませんでした"
+  "windows.recycle_cancelled": "ごみ箱操作がキャンセルされたか、Windows がこのファイルを移動できませんでした",
+  "breadcrumb.all_drives": "すべてのドライブ",
+  "col.disk_total": "総容量",
+  "col.disk_used": "使用済み",
+  "col.disk_free": "空き容量",
+  "col.disk_usage": "使用率",
+  "col.scanned_size": "スキャン済み",
+  "col.share": "割合",
+  "chart.drives_title": "ドライブ容量の概要 · クリックしてフォルダを表示",
+  "chart.drive_stats": "使用 {used}（{pct:.1f}%） · 空き {free} · 合計 {total}",
+  "chart.legend_scanned": "スキャン済みファイル",
+  "chart.legend_other": "システム／未スキャン",
+  "chart.legend_free": "空き容量",
+  "chart.tooltip_folder": "{name}\nサイズ：{size}（この階層の {pct:.1f}%） · {count:,} ファイル",
+  "chart.tooltip_drive": "{name}\n総容量：{total} · 使用：{used}（{pct:.1f}%） · 空き：{free}\nスキャン済み：{scanned} · {count:,} ファイル"
 }

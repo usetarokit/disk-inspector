@@ -7,12 +7,11 @@
   "app.startup_failed": "啟動失敗",
   "app.win_only": "本程式需要 Windows 10 或 11。",
   "app.version": "版本 {version}",
-
   "lang.label": "語言",
   "lang.auto": "自動（跟隨 Windows）",
   "lang.restart_title": "套用語言設定",
   "lang.restart_prompt": "語言設定已儲存為「{name}」。\n要立即重新啟動程式以套用新語言嗎？",
-
+  "lang.busy_msg": "請等目前作業完成再切換語言。",
   "nav.section.clean": "清理",
   "nav.section.analyze": "磁碟分析（需掃描）",
   "nav.quick": "一鍵清理",
@@ -22,7 +21,6 @@
   "nav.about_ver": "關於 · {version}",
   "nav.windows_storage": "Windows 儲存空間",
   "nav.open_recycle_bin": "開啟資源回收筒",
-
   "about.title": "關於",
   "about.desc_1": "給 Windows 開發者和本機 AI 使用者的磁碟清理工具。綠色可以刪、橘色看情況、紅色不要直接刪。",
   "about.desc_2": "刪除前都會列出清單確認；大檔案和 AI 模型會移到資源回收筒，快取直接刪除。",
@@ -31,7 +29,6 @@
   "about.kofi": "在 Ko-fi 支持 TaroKit",
   "about.open_data_dir": "開啟資料資料夾",
   "about.language_label": "介面語言：",
-
   "mode.overview.title": "空間總覽",
   "mode.overview.subtitle": "查看容量和佔用最多的資料夾。",
   "mode.growth.title": "空間變化",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "搜尋檔名、路徑或副檔名。",
   "mode.issues.title": "略過的項目",
   "mode.issues.subtitle": "沒有計入的項目和原因：多半是連結（實際檔案在別處，已計入）、沒有權限或雲端預留檔。最多顯示 200 筆。",
-
   "scope.label": "掃描範圍",
   "scope.all_fixed": "所有本機固定磁碟",
   "scope.custom_folder": "自訂資料夾",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  無法讀取容量",
   "scope.no_fixed_drives": "沒有可用的固定磁碟",
   "scope.fast_scan": "NTFS MFT 快掃（需要管理員）",
-
   "card.scanned_files": "已掃描檔案",
   "card.total_size": "檔案總大小",
   "card.deletable": "綠色：可以刪",
   "card.duplicates": "重複副本大小",
-
   "btn.start_scan": "開始掃描",
   "btn.stop": "停止",
   "btn.search": "搜尋",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "確認移動",
   "btn.clear_all": "全部取消",
   "btn.select_all": "全選",
-
   "label.min_days": "至少幾天",
   "label.min_gb": "最小 GB",
   "label.target_gb": "要清出（GB）",
   "label.show": "顯示",
   "label.loading": "載入中…",
   "label.calculating": "計算中…",
-
   "filter.all": "全部",
   "filter.only_green": "只看可刪除",
   "filter.only_amber": "只看看情況",
   "filter.only_red": "只看不能刪",
   "filter.models_all": "全部結果",
-
   "col.name": "檔名",
   "col.size": "大小",
   "col.what": "這是什麼",
@@ -135,7 +126,6 @@
   "col.rank": "順序",
   "col.plan_source": "候選來源",
   "col.estimate_bytes": "預估位元組",
-
   "export.csv_type": "CSV 檔案",
   "export.bytes_suffix": "（位元組）",
   "export.col_path": "完整路徑",
@@ -145,12 +135,10 @@
   "export.col_keep": "建議保留位置",
   "export.status": "正在匯出此檢視的所有結果…",
   "export.done": "已匯出 {count:,} 筆 · {path}",
-
   "age.lt_30": "30 天內",
   "age.30_89": "30–89 天",
   "age.90_364": "90–364 天",
   "age.gte_365": "365 天以上",
-
   "status.initial": "選取磁碟或資料夾，然後開始掃描。",
   "status.preparing_scan": "正在準備掃描",
   "status.preparing_scan_ellipsis": "正在準備掃描…",
@@ -180,7 +168,6 @@
   "status.making_plan": "正在估算 {volume} 的候選空間…",
   "status.auditing_models": "正在讀取模型名稱和工作流引用…",
   "status.rechecking_files": "正在重新確認選取的檔案…",
-
   "subtitle.growth": "基準 {date} · 新增或增大 {grown} · 縮小 {smaller} · 僅統計本次讀得到的檔案",
   "subtitle.plan_gap": " · 尚差 {gap}",
   "subtitle.plan_met": " · 已達目標",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "包含：{sources}。瀏覽器若另外設定下載位置，也會一起列入。",
   "subtitle.downloads_root_tag": "{path}（磁碟根目錄）",
   "subtitle.models": "模型 {models:,} · 工作流或 PNG {workflows:,} · 找不到的引用 {missing:,} · 略過 {skipped:,}",
-
   "page.counting": "第 {page} 頁 · 計算筆數中…",
   "page.simple": "第 {page} 頁",
   "page.full": "{page} / {pages:,} 頁 · 共 {total:,} 筆",
-
   "chart.title": "資料夾佔用前 12 名 · 點選矩形進入",
-
   "empty.no_scan": "開始掃描後，結果會顯示在這裡。",
   "empty.no_match": "目前沒有符合條件的項目。",
   "empty.scanning": "掃描中，目前還沒有符合這個檢視的項目。",
   "empty.dupes": "設定最小 GB，再按「比對內容」。",
   "empty.models": "正在自動偵測 ComfyUI；沒找到時請按「範圍與比對」選擇模型和工作流資料夾。",
-
   "detail.keep": "\n建議保留：{path}",
   "detail.memory_error": "\n無法讀取記憶體資訊：{error}",
   "detail.newer_model": "\n同資料夾較高版本檔名：{path}",
   "detail.multi_selected": "已選取 {count:,} 筆，共 {size}。",
   "detail.compare_prefix": "比對 · {reason}",
   "detail.no_model_refs": "指定範圍內沒有找到引用這個檔名的工作流。",
-
   "dialog.cannot_open": "無法開啟",
   "dialog.cannot_open_path": "無法開啟路徑",
   "dialog.aborted": "作業中止",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "目前位置、屬性或硬連結數量不允許由 App 移動",
   "dialog.err_keep_one_copy": "請保留至少一份仍可核對內容的副本",
   "dialog.err_replaced": "檔案在確認期間已替換",
-
   "level.safe": "● 安全",
   "level.cost": "● 有重建成本",
   "level.info": "○ 僅供查看",
   "level.blocked_legend": "淡色：目前無法清理（看下方原因）",
-
   "quick.title": "一鍵清理",
   "quick.subtitle": "不需要完整掃描。系統、瀏覽器、套件管理器、IDE 和 AI 工具的快取都列在這裡。綠色可以放心清；橘色清了之後要重新下載或重建，預設不勾；灰色只說明位置和處理方式。",
   "quick.btn_admin": "以系統管理員重新啟動",
@@ -283,7 +263,6 @@
   "quick.report_examples": "略過的項目範例：",
   "quick.report_title": "清理結果",
   "quick.report_freed": "已釋放 {freed}",
-
   "projects.title": "開發專案產物",
   "projects.subtitle": "像 npkill／kondo 一樣，在程式碼資料夾裡找 node_modules、.venv、target、bin/obj、build 等可重建的資料夾。只有旁邊有 package.json、Cargo.toml、*.csproj 等專案檔時才列出，避免誤判。",
   "projects.col_project": "專案",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Dart 工具快取",
   "projects.label.terraform": "Provider 與模組",
   "projects.label.composer": "Composer 依賴",
-
   "ai.title": "AI 模型",
   "ai.subtitle": "一個模型一列：Hugging Face 快取、Ollama、LM Studio、ComfyUI／SD 模型資料夾和 PyTorch Hub。同名同大小的重複模型標綠色，可以刪；橘色是你下載的模型，刪了要重新下載。",
   "ai.col_model": "模型",
@@ -403,7 +381,6 @@
   "ai.note_torch": "torchvision／timm 等自動下載的權重，刪除後會重新下載。",
   "ai.err_no_ollama": "找不到 ollama 指令，請在 Ollama 內移除",
   "ai.err_ollama_code": "ollama rm 結束代碼 {code}",
-
   "verdict.green": "可刪除",
   "verdict.amber": "看情況",
   "verdict.red": "不能刪",
@@ -518,7 +495,6 @@
   "verdict.db_what": "資料庫或資料集{cloud}",
   "verdict.db_reason": "可能是程式或專案正在使用的資料，先確認來源。",
   "verdict.fallback_reason": "無法自動判斷用途，請在總管中查看。",
-
   "cleaners.safety.safe": "安全",
   "cleaners.safety.cost": "有重建成本",
   "cleaners.safety.info": "僅供查看",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · 使用中或沒有權限",
   "cleaners.err.cmd_code": "{cmd} 結束代碼 {code}{detail}",
   "cleaners.err.recycle_win": "資源回收筒 · Windows 錯誤 0x{code:08X}",
-
   "cleaners.group.windows": "Windows 系統",
   "cleaners.group.browsers": "瀏覽器",
   "cleaners.group.office": "Office 與 Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDE 與編輯器",
   "cleaners.group.ai": "AI 與模型",
   "cleaners.group.containers": "容器與虛擬機",
-
   "cleaners.target.user_temp.name": "使用者暫存檔",
   "cleaners.target.user_temp.note": "程式執行時留下的暫存檔。只刪 24 小時前且沒有被鎖定的檔案，等同 Windows 儲存空間感知的做法。",
   "cleaners.target.windows_temp.name": "Windows 暫存檔",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "映像、容器和建置快取都在這個虛擬磁碟。先用 docker system df 查看，再用 docker builder prune 或 docker image prune 清理；虛擬磁碟不會自動縮小，需要在 Docker Desktop 的 Troubleshoot → Clean / Purge data 或用 Optimize-VHD 壓縮。",
   "cleaners.target.wsl.name": "WSL 發行版虛擬磁碟",
   "cleaners.target.wsl.note": "在發行版內清理後，可執行 wsl --manage <發行版> --set-sparse true 讓虛擬磁碟自動歸還空間。",
-
   "comfy.status.direct": "有直接引用",
   "comfy.status.ambiguous": "同名待核對",
   "comfy.status.unused": "未找到直接引用",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "模型連結目標未納入所選模型範圍：{target}",
   "comfy.err.link_not_in_list": "連結目標不在模型檔清單：{target}",
   "comfy.err.json_limit": "JSON 超過 16 MiB 讀取上限",
-
   "memory.dump.0": "不寫入傾印",
   "memory.dump.1": "完整記憶體傾印",
   "memory.dump.2": "核心記憶體傾印",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "休眠檔用來在休眠時存下整個記憶體內容，目前 {size:.1f} GB（實體記憶體 {ram:.0f} GB）。",
   "memory.hiber_2": "不用「休眠」功能：以系統管理員執行 powercfg /h off，檔案會立刻消失（同時關閉「快速啟動」，開機會慢幾秒）。",
   "memory.hiber_3": "只想保留快速啟動：執行 powercfg /h /type reduced，大約縮到一半。",
-
   "engine.link.dir": "資料夾連結",
   "engine.link.file": "符號連結",
   "engine.link.with_target": "{kind} → {target}。實際檔案在目標位置，掃到那裡時已計入，這裡略過以免重複計算。",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "變小",
   "engine.plan.deletable": "可刪除",
   "engine.plan.duplicate": "重複副本",
-
   "ntfs.err.local_only": "MFT 快掃僅支援本機磁碟",
   "ntfs.err.non_ntfs": "{fs} 使用一般掃描",
   "ntfs.err.need_31": "需要 NTFS 3.1",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "$MFT 掃描不完整",
   "ntfs.err.ext_mismatch": "MFT 延伸記錄與主記錄不一致",
   "ntfs.err.dup_path": "MFT 路徑重複，磁碟可能正在變更",
-
   "windows.downloads_label": "Windows 下載",
   "windows.shell_error": "Windows Shell 錯誤 0x{code:08X}",
-  "windows.recycle_cancelled": "資源回收筒作業已取消，或 Windows 無法移動此檔案"
+  "windows.recycle_cancelled": "資源回收筒作業已取消，或 Windows 無法移動此檔案",
+  "breadcrumb.all_drives": "所有磁碟",
+  "col.disk_total": "總容量",
+  "col.disk_used": "已使用",
+  "col.disk_free": "剩餘空間",
+  "col.disk_usage": "使用率",
+  "col.scanned_size": "已掃描大小",
+  "col.share": "佔比",
+  "chart.drives_title": "磁碟容量總覽 · 點選磁碟檢視資料夾",
+  "chart.drive_stats": "已用 {used}（{pct:.1f}%） · 剩餘 {free} · 總容量 {total}",
+  "chart.legend_scanned": "已掃描檔案",
+  "chart.legend_other": "系統／未掃描",
+  "chart.legend_free": "剩餘空間",
+  "chart.tooltip_folder": "{name}\n大小：{size}（佔此層 {pct:.1f}%） · {count:,} 個檔案",
+  "chart.tooltip_drive": "{name}\n總容量：{total} · 已用：{used}（{pct:.1f}%） · 剩餘：{free}\n已掃描：{scanned} · {count:,} 個檔案"
 }

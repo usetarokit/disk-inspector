@@ -7,12 +7,11 @@
   "app.startup_failed": "Startup Failed",
   "app.win_only": "This application requires Windows 10 or 11.",
   "app.version": "Version {version}",
-
   "lang.label": "Language",
   "lang.auto": "Auto (Windows)",
   "lang.restart_title": "Apply Language",
   "lang.restart_prompt": "Language saved as \"{name}\".\nRestart the app now to apply the new language?",
-
+  "lang.busy_msg": "Please wait for the current task to finish before switching language.",
   "nav.section.clean": "Clean",
   "nav.section.analyze": "Disk Analysis (Scan)",
   "nav.quick": "Quick Clean",
@@ -22,7 +21,6 @@
   "nav.about_ver": "About · {version}",
   "nav.windows_storage": "Windows Storage",
   "nav.open_recycle_bin": "Open Recycle Bin",
-
   "about.title": "About",
   "about.desc_1": "Disk cleanup tool for Windows developers and local AI users. Green is safe to delete, amber depends on your needs, red should not be deleted directly.",
   "about.desc_2": "Every deletion shows a confirmation list first. Large files and AI models go to the Recycle Bin; caches are deleted directly.",
@@ -31,7 +29,6 @@
   "about.kofi": "Support TaroKit on Ko-fi",
   "about.open_data_dir": "Open Data Folder",
   "about.language_label": "Interface Language:",
-
   "mode.overview.title": "Space Overview",
   "mode.overview.subtitle": "Inspect storage usage and the largest folders.",
   "mode.growth.title": "Space Growth",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "Search by filename, path, or extension.",
   "mode.issues.title": "Skipped Items",
   "mode.issues.subtitle": "Items excluded and why: usually links (real files counted at target), access denied, or cloud placeholders. Up to 200 shown.",
-
   "scope.label": "Scan Scope",
   "scope.all_fixed": "All Local Fixed Drives",
   "scope.custom_folder": "Custom Folder",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  Unable to read capacity",
   "scope.no_fixed_drives": "No fixed drives available",
   "scope.fast_scan": "NTFS MFT Fast Scan (Admin)",
-
   "card.scanned_files": "Scanned Files",
   "card.total_size": "Total Size",
   "card.deletable": "Green: Deletable",
   "card.duplicates": "Duplicate Copies",
-
   "btn.start_scan": "Start Scan",
   "btn.stop": "Stop",
   "btn.search": "Search",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "Move to Recycle Bin",
   "btn.clear_all": "Clear All",
   "btn.select_all": "Select All",
-
   "label.min_days": "Min Days",
   "label.min_gb": "Min GB",
   "label.target_gb": "Target (GB)",
   "label.show": "Show",
   "label.loading": "Loading…",
   "label.calculating": "Calculating…",
-
   "filter.all": "All",
   "filter.only_green": "Deletable Only",
   "filter.only_amber": "Review Only",
   "filter.only_red": "Keep Only",
   "filter.models_all": "All Results",
-
   "col.name": "Name",
   "col.size": "Size",
   "col.what": "What It Is",
@@ -135,7 +126,6 @@
   "col.rank": "Rank",
   "col.plan_source": "Source",
   "col.estimate_bytes": "Est. Reclaim",
-
   "export.csv_type": "CSV Files",
   "export.bytes_suffix": " (bytes)",
   "export.col_path": "Full Path",
@@ -145,12 +135,10 @@
   "export.col_keep": "Kept Copy",
   "export.status": "Exporting all results in this view…",
   "export.done": "Exported {count:,} rows · {path}",
-
   "age.lt_30": "< 30 days",
   "age.30_89": "30–89 days",
   "age.90_364": "90–364 days",
   "age.gte_365": "365+ days",
-
   "status.initial": "Select a drive or folder, then click Start Scan.",
   "status.preparing_scan": "Preparing scan",
   "status.preparing_scan_ellipsis": "Preparing scan…",
@@ -180,7 +168,6 @@
   "status.making_plan": "Estimating reclaimable space on {volume}…",
   "status.auditing_models": "Scanning model names and workflow references…",
   "status.rechecking_files": "Re-verifying selected files…",
-
   "subtitle.growth": "Baseline {date} · Added/Grown {grown} · Shrunk {smaller} · Only files readable in this scan",
   "subtitle.plan_gap": " · Short by {gap}",
   "subtitle.plan_met": " · Target met",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "Includes: {sources}. Custom browser download folders are also included.",
   "subtitle.downloads_root_tag": "{path} (Drive root)",
   "subtitle.models": "Models {models:,} · Workflows/PNGs {workflows:,} · Missing refs {missing:,} · Skipped {skipped:,}",
-
   "page.counting": "Page {page} · Counting…",
   "page.simple": "Page {page}",
   "page.full": "Page {page} / {pages:,} · {total:,} items",
-
   "chart.title": "Top 12 Folders · Click a block to drill in",
-
   "empty.no_scan": "Results will appear here after you start a scan.",
   "empty.no_match": "No items match the current filter.",
   "empty.scanning": "Scanning… no matching items for this view yet.",
   "empty.dupes": "Set Min GB and click Compare.",
   "empty.models": "Auto-detecting ComfyUI… or click Folders & Audit to pick model and workflow folders.",
-
   "detail.keep": "\nKept copy: {path}",
   "detail.memory_error": "\nUnable to read memory info: {error}",
   "detail.newer_model": "\nNewer version in same folder: {path}",
   "detail.multi_selected": "Selected {count:,} items, total {size}.",
   "detail.compare_prefix": "Compare · {reason}",
   "detail.no_model_refs": "No workflow in the selected folders references this filename.",
-
   "dialog.cannot_open": "Cannot Open",
   "dialog.cannot_open_path": "Cannot Open Path",
   "dialog.aborted": "Operation Aborted",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "Current location, attributes, or hard links prevent moving via this app",
   "dialog.err_keep_one_copy": "Keep at least one verifiable duplicate copy",
   "dialog.err_replaced": "File was replaced during verification",
-
   "level.safe": "● Safe",
   "level.cost": "● Rebuild Cost",
   "level.info": "○ Info Only",
   "level.blocked_legend": "Dimmed: Unavailable now (see reason below)",
-
   "quick.title": "Quick Clean",
   "quick.subtitle": "No full scan needed. Known Windows, browser, package manager, IDE, and AI caches are listed here. Green is safe to clean; amber requires redownloading or rebuilding (unchecked by default); gray is info only.",
   "quick.btn_admin": "Restart as Admin",
@@ -283,7 +263,6 @@
   "quick.report_examples": "Examples of skipped items:",
   "quick.report_title": "Cleanup Report",
   "quick.report_freed": "Freed {freed}",
-
   "projects.title": "Dev Project Artifacts",
   "projects.subtitle": "Like npkill/kondo, finds rebuildable folders such as node_modules, .venv, target, bin/obj, and build inside code folders. Listed only when a project marker (package.json, Cargo.toml, *.csproj, etc.) sits beside it.",
   "projects.col_project": "Project",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Dart Tool Cache",
   "projects.label.terraform": "Providers & Modules",
   "projects.label.composer": "Composer Dependencies",
-
   "ai.title": "AI Models",
   "ai.subtitle": "One row per model: Hugging Face cache, Ollama, LM Studio, ComfyUI/SD model folders, and PyTorch Hub. Identical duplicates (same name & size) are green; amber models require redownloading if removed.",
   "ai.col_model": "Model",
@@ -403,7 +381,6 @@
   "ai.note_torch": "Weights auto-downloaded by torchvision/timm; will redownload if deleted.",
   "ai.err_no_ollama": "ollama command not found; remove it inside Ollama",
   "ai.err_ollama_code": "ollama rm exited with code {code}",
-
   "verdict.green": "Deletable",
   "verdict.amber": "Review",
   "verdict.red": "Keep",
@@ -518,7 +495,6 @@
   "verdict.db_what": "Database or Dataset{cloud}",
   "verdict.db_reason": "May be actively used by an app or project; check its source first.",
   "verdict.fallback_reason": "Could not determine purpose automatically; inspect in Explorer.",
-
   "cleaners.safety.safe": "Safe",
   "cleaners.safety.cost": "Rebuild Cost",
   "cleaners.safety.info": "Info Only",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · In use or access denied",
   "cleaners.err.cmd_code": "{cmd} exited with code {code}{detail}",
   "cleaners.err.recycle_win": "Recycle Bin · Windows error 0x{code:08X}",
-
   "cleaners.group.windows": "Windows System",
   "cleaners.group.browsers": "Browsers",
   "cleaners.group.office": "Office & Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDEs & Editors",
   "cleaners.group.ai": "AI & Models",
   "cleaners.group.containers": "Containers & VMs",
-
   "cleaners.target.user_temp.name": "User Temp Files",
   "cleaners.target.user_temp.note": "Temporary files left by apps. Only deletes unlocked files older than 24 hours, matching Windows Storage Sense.",
   "cleaners.target.windows_temp.name": "Windows Temp Files",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "Stores all images, containers, and build caches. Check with docker system df, clean via docker builder prune / image prune, then compact via Docker Desktop Troubleshoot > Clean / Purge data or Optimize-VHD.",
   "cleaners.target.wsl.name": "WSL Distro Virtual Disk",
   "cleaners.target.wsl.note": "After cleaning inside the distro, run wsl --manage <distro> --set-sparse true so the VHDX reclaims space automatically.",
-
   "comfy.status.direct": "Directly Referenced",
   "comfy.status.ambiguous": "Same Name (Check)",
   "comfy.status.unused": "No Direct Reference",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "Model link target is outside selected model folders: {target}",
   "comfy.err.link_not_in_list": "Link target is not in the model file list: {target}",
   "comfy.err.json_limit": "JSON exceeds 16 MiB read limit",
-
   "memory.dump.0": "None",
   "memory.dump.1": "Complete Memory Dump",
   "memory.dump.2": "Kernel Memory Dump",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "Hibernation file saves RAM contents during hibernation; currently {size:.1f} GB (RAM: {ram:.0f} GB).",
   "memory.hiber_2": "Don't use Hibernate: run powercfg /h off as Admin to remove it immediately (also disables Fast Startup, adding a few seconds to boot).",
   "memory.hiber_3": "Keep Fast Startup only: run powercfg /h /type reduced to cut size roughly in half.",
-
   "engine.link.dir": "Folder junction/link",
   "engine.link.file": "Symbolic link",
   "engine.link.with_target": "{kind} → {target}. Actual files live at the target and are counted there; skipped here to avoid double counting.",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "Shrunk",
   "engine.plan.deletable": "Deletable",
   "engine.plan.duplicate": "Duplicate",
-
   "ntfs.err.local_only": "MFT fast scan only supports local drives",
   "ntfs.err.non_ntfs": "{fs} uses standard scan",
   "ntfs.err.need_31": "Requires NTFS 3.1",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "Incomplete $MFT scan",
   "ntfs.err.ext_mismatch": "MFT extension records do not match base records",
   "ntfs.err.dup_path": "Duplicate MFT path; volume may be changing",
-
   "windows.downloads_label": "Windows Downloads",
   "windows.shell_error": "Windows Shell error 0x{code:08X}",
-  "windows.recycle_cancelled": "Recycle Bin operation cancelled, or Windows cannot move this file"
+  "windows.recycle_cancelled": "Recycle Bin operation cancelled, or Windows cannot move this file",
+  "breadcrumb.all_drives": "All Drives",
+  "col.disk_total": "Total Capacity",
+  "col.disk_used": "Used",
+  "col.disk_free": "Free",
+  "col.disk_usage": "Usage",
+  "col.scanned_size": "Scanned Size",
+  "col.share": "Share",
+  "chart.drives_title": "Drive Capacity Overview · Click a drive to drill in",
+  "chart.drive_stats": "Used {used} ({pct:.1f}%) · Free {free} · Total {total}",
+  "chart.legend_scanned": "Scanned files",
+  "chart.legend_other": "System / Unscanned",
+  "chart.legend_free": "Free space",
+  "chart.tooltip_folder": "{name}\nSize: {size} ({pct:.1f}% of this level) · {count:,} files",
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Used: {used} ({pct:.1f}%) · Free: {free}\nScanned: {scanned} · {count:,} files"
 }

@@ -7,12 +7,11 @@
   "app.startup_failed": "Error al iniciar",
   "app.win_only": "Esta aplicación requiere Windows 10 u 11.",
   "app.version": "Versión {version}",
-
   "lang.label": "Idioma",
   "lang.auto": "Automático (Windows)",
   "lang.restart_title": "Aplicar idioma",
   "lang.restart_prompt": "Idioma guardado como «{name}».\n¿Reiniciar la aplicación ahora para aplicar el nuevo idioma?",
-
+  "lang.busy_msg": "Espera a que termine la tarea actual antes de cambiar de idioma.",
   "nav.section.clean": "Limpieza",
   "nav.section.analyze": "Análisis de disco (requiere escaneo)",
   "nav.quick": "Limpieza rápida",
@@ -22,7 +21,6 @@
   "nav.about_ver": "Acerca de · {version}",
   "nav.windows_storage": "Almacenamiento de Windows",
   "nav.open_recycle_bin": "Abrir Papelera de reciclaje",
-
   "about.title": "Acerca de",
   "about.desc_1": "Herramienta de limpieza de disco para desarrolladores de Windows y usuarios de IA local. Verde se puede eliminar, ámbar depende de tus necesidades y rojo no debe eliminarse directamente.",
   "about.desc_2": "Siempre se muestra una lista de confirmación antes de eliminar. Los archivos grandes y los modelos de IA van a la Papelera de reciclaje; las cachés se eliminan directamente.",
@@ -31,7 +29,6 @@
   "about.kofi": "Apoyar a TaroKit en Ko-fi",
   "about.open_data_dir": "Abrir carpeta de datos",
   "about.language_label": "Idioma de la interfaz:",
-
   "mode.overview.title": "Resumen de espacio",
   "mode.overview.subtitle": "Consulta el uso del almacenamiento y las carpetas que más espacio ocupan.",
   "mode.growth.title": "Evolución del espacio",
@@ -56,7 +53,6 @@
   "mode.all.subtitle": "Busca por nombre de archivo, ruta o extensión.",
   "mode.issues.title": "Elementos omitidos",
   "mode.issues.subtitle": "Elementos excluidos y su motivo: normalmente enlaces (el archivo real ya se contabiliza en el destino), acceso denegado o marcadores de posición en la nube. Se muestran hasta 200.",
-
   "scope.label": "Alcance del escaneo",
   "scope.all_fixed": "Todas las unidades fijas locales",
   "scope.custom_folder": "Carpeta personalizada",
@@ -66,12 +62,10 @@
   "scope.drive_unreadable": "{path}  No se puede leer la capacidad",
   "scope.no_fixed_drives": "No hay unidades fijas disponibles",
   "scope.fast_scan": "Escaneo rápido NTFS MFT (Admin)",
-
   "card.scanned_files": "Archivos escaneados",
   "card.total_size": "Tamaño total",
   "card.deletable": "Verde: eliminable",
   "card.duplicates": "Copias duplicadas",
-
   "btn.start_scan": "Iniciar escaneo",
   "btn.stop": "Detener",
   "btn.search": "Buscar",
@@ -97,20 +91,17 @@
   "btn.confirm_move": "Mover a la Papelera",
   "btn.clear_all": "Desmarcar todo",
   "btn.select_all": "Seleccionar todo",
-
   "label.min_days": "Días mín.",
   "label.min_gb": "GB mín.",
   "label.target_gb": "Objetivo (GB)",
   "label.show": "Mostrar",
   "label.loading": "Cargando…",
   "label.calculating": "Calculando…",
-
   "filter.all": "Todos",
   "filter.only_green": "Solo eliminables",
   "filter.only_amber": "Solo revisar",
   "filter.only_red": "Solo conservar",
   "filter.models_all": "Todos los resultados",
-
   "col.name": "Nombre",
   "col.size": "Tamaño",
   "col.what": "Qué es",
@@ -135,7 +126,6 @@
   "col.rank": "Orden",
   "col.plan_source": "Origen",
   "col.estimate_bytes": "Estim. recuperable",
-
   "export.csv_type": "Archivos CSV",
   "export.bytes_suffix": " (bytes)",
   "export.col_path": "Ruta completa",
@@ -145,12 +135,10 @@
   "export.col_keep": "Copia conservada",
   "export.status": "Exportando todos los resultados de esta vista…",
   "export.done": "Exportadas {count:,} filas · {path}",
-
   "age.lt_30": "< 30 días",
   "age.30_89": "30–89 días",
   "age.90_364": "90–364 días",
   "age.gte_365": "365+ días",
-
   "status.initial": "Selecciona una unidad o carpeta y haz clic en Iniciar escaneo.",
   "status.preparing_scan": "Preparando escaneo",
   "status.preparing_scan_ellipsis": "Preparando escaneo…",
@@ -180,7 +168,6 @@
   "status.making_plan": "Calculando espacio recuperable en {volume}…",
   "status.auditing_models": "Analizando nombres de modelos y referencias de flujos de trabajo…",
   "status.rechecking_files": "Volviendo a verificar los archivos seleccionados…",
-
   "subtitle.growth": "Línea base {date} · Nuevos/aumentados {grown} · Reducidos {smaller} · Solo archivos legibles en este escaneo",
   "subtitle.plan_gap": " · Faltan {gap}",
   "subtitle.plan_met": " · Objetivo alcanzado",
@@ -190,26 +177,21 @@
   "subtitle.downloads": "Incluye: {sources}. También se incluyen las carpetas de descargas personalizadas del navegador.",
   "subtitle.downloads_root_tag": "{path} (Raíz de la unidad)",
   "subtitle.models": "Modelos {models:,} · Flujos/PNG {workflows:,} · Refs. faltantes {missing:,} · Omitidos {skipped:,}",
-
   "page.counting": "Página {page} · Contando…",
   "page.simple": "Página {page}",
   "page.full": "Página {page} / {pages:,} · {total:,} elementos",
-
   "chart.title": "Las 12 carpetas principales · Haz clic en un bloque para entrar",
-
   "empty.no_scan": "Los resultados aparecerán aquí cuando inicies un escaneo.",
   "empty.no_match": "Ningún elemento coincide con el filtro actual.",
   "empty.scanning": "Escaneando… todavía no hay elementos que coincidan con esta vista.",
   "empty.dupes": "Establece los GB mín. y haz clic en Comparar.",
   "empty.models": "Detectando ComfyUI automáticamente… o haz clic en Carpetas y auditoría para elegir carpetas de modelos y flujos.",
-
   "detail.keep": "\nCopia conservada: {path}",
   "detail.memory_error": "\nNo se pudo leer la información de memoria: {error}",
   "detail.newer_model": "\nVersión más reciente en la misma carpeta: {path}",
   "detail.multi_selected": "Seleccionados {count:,} elementos, total {size}.",
   "detail.compare_prefix": "Comparación · {reason}",
   "detail.no_model_refs": "Ningún flujo de trabajo en las carpetas seleccionadas hace referencia a este archivo.",
-
   "dialog.cannot_open": "No se puede abrir",
   "dialog.cannot_open_path": "No se puede abrir la ruta",
   "dialog.aborted": "Operación cancelada",
@@ -244,12 +226,10 @@
   "dialog.err_not_recyclable": "La ubicación actual, los atributos o los enlaces duros impiden moverlo desde esta aplicación",
   "dialog.err_keep_one_copy": "Conserva al menos una copia duplicada verificable",
   "dialog.err_replaced": "El archivo fue reemplazado durante la verificación",
-
   "level.safe": "● Seguro",
   "level.cost": "● Costo de reconstrucción",
   "level.info": "○ Solo información",
   "level.blocked_legend": "Atenuado: no disponible ahora (ver motivo abajo)",
-
   "quick.title": "Limpieza rápida",
   "quick.subtitle": "No requiere escaneo completo. Aquí se listan cachés conocidas de Windows, navegadores, gestores de paquetes, IDE y herramientas de IA. Verde es seguro limpiar; ámbar requiere volver a descargar o reconstruir (desmarcado por defecto); gris es solo informativo.",
   "quick.btn_admin": "Reiniciar como administrador",
@@ -283,7 +263,6 @@
   "quick.report_examples": "Ejemplos de elementos omitidos:",
   "quick.report_title": "Informe de limpieza",
   "quick.report_freed": "Liberado {freed}",
-
   "projects.title": "Artefactos de proyectos de desarrollo",
   "projects.subtitle": "Al estilo de npkill/kondo, busca carpetas reconstruibles como node_modules, .venv, target, bin/obj y build dentro de tus carpetas de código. Solo se listan si hay un archivo de proyecto junto a ellas (package.json, Cargo.toml, *.csproj, etc.) para evitar falsos positivos.",
   "projects.col_project": "Proyecto",
@@ -360,7 +339,6 @@
   "projects.label.dart_tool": "Caché de herramientas de Dart",
   "projects.label.terraform": "Proveedores y módulos",
   "projects.label.composer": "Dependencias de Composer",
-
   "ai.title": "Modelos de IA",
   "ai.subtitle": "Una fila por modelo: caché de Hugging Face, Ollama, LM Studio, carpetas de modelos de ComfyUI/SD y PyTorch Hub. Los duplicados idénticos (mismo nombre y tamaño) aparecen en verde; los modelos en ámbar deberán descargarse de nuevo si se eliminan.",
   "ai.col_model": "Modelo",
@@ -403,7 +381,6 @@
   "ai.note_torch": "Pesos descargados automáticamente por torchvision/timm; se volverán a descargar si se eliminan.",
   "ai.err_no_ollama": "No se encontró el comando ollama; elimínalo desde Ollama",
   "ai.err_ollama_code": "ollama rm terminó con código {code}",
-
   "verdict.green": "Eliminable",
   "verdict.amber": "Revisar",
   "verdict.red": "Conservar",
@@ -518,7 +495,6 @@
   "verdict.db_what": "Base de datos o dataset{cloud}",
   "verdict.db_reason": "Puede estar en uso por una aplicación o proyecto; comprueba primero su origen.",
   "verdict.fallback_reason": "No se pudo determinar el uso automáticamente; revísalo en el Explorador.",
-
   "cleaners.safety.safe": "Seguro",
   "cleaners.safety.cost": "Costo de reconstrucción",
   "cleaners.safety.info": "Solo información",
@@ -536,7 +512,6 @@
   "cleaners.err.in_use": "{path} · En uso o acceso denegado",
   "cleaners.err.cmd_code": "{cmd} terminó con código {code}{detail}",
   "cleaners.err.recycle_win": "Papelera de reciclaje · Error de Windows 0x{code:08X}",
-
   "cleaners.group.windows": "Sistema Windows",
   "cleaners.group.browsers": "Navegadores",
   "cleaners.group.office": "Office y Teams",
@@ -544,7 +519,6 @@
   "cleaners.group.ide": "IDE y editores",
   "cleaners.group.ai": "IA y modelos",
   "cleaners.group.containers": "Contenedores y MV",
-
   "cleaners.target.user_temp.name": "Archivos temporales del usuario",
   "cleaners.target.user_temp.note": "Archivos temporales dejados por aplicaciones. Solo elimina archivos no bloqueados con más de 24 horas, igual que el Sensor de almacenamiento de Windows.",
   "cleaners.target.windows_temp.name": "Archivos temporales de Windows",
@@ -661,7 +635,6 @@
   "cleaners.target.docker.note": "Almacena todas las imágenes, contenedores y cachés de compilación. Comprueba con docker system df, limpia con docker builder prune / image prune y compacta mediante Docker Desktop Troubleshoot > Clean / Purge data u Optimize-VHD.",
   "cleaners.target.wsl.name": "Disco virtual de distribución WSL",
   "cleaners.target.wsl.note": "Tras limpiar dentro de la distribución, ejecuta wsl --manage <distro> --set-sparse true para que el VHDX libere espacio automáticamente.",
-
   "comfy.status.direct": "Referenciado directamente",
   "comfy.status.ambiguous": "Mismo nombre (revisar)",
   "comfy.status.unused": "Sin referencia directa",
@@ -679,7 +652,6 @@
   "comfy.err.link_outside": "El destino del enlace del modelo está fuera de las carpetas de modelos seleccionadas: {target}",
   "comfy.err.link_not_in_list": "El destino del enlace no está en la lista de archivos de modelos: {target}",
   "comfy.err.json_limit": "El JSON supera el límite de lectura de 16 MiB",
-
   "memory.dump.0": "Ninguno",
   "memory.dump.1": "Volcado de memoria completo",
   "memory.dump.2": "Volcado de memoria del núcleo",
@@ -705,7 +677,6 @@
   "memory.hiber_1": "El archivo de hibernación guarda el contenido de la RAM al hibernar; actualmente ocupa {size:.1f} GB (RAM: {ram:.0f} GB).",
   "memory.hiber_2": "Si no usas la hibernación: ejecuta powercfg /h off como administrador para eliminarlo al instante (también desactiva el Inicio rápido, lo que añade unos segundos al arranque).",
   "memory.hiber_3": "Para conservar solo el Inicio rápido: ejecuta powercfg /h /type reduced y se reducirá aproximadamente a la mitad.",
-
   "engine.link.dir": "Enlace o unión de carpeta",
   "engine.link.file": "Enlace simbólico",
   "engine.link.with_target": "{kind} → {target}. Los archivos reales están en el destino y se contabilizan allí; se omite aquí para evitar contarlos dos veces.",
@@ -737,7 +708,6 @@
   "engine.growth.shrunk": "Reducido",
   "engine.plan.deletable": "Eliminable",
   "engine.plan.duplicate": "Duplicado",
-
   "ntfs.err.local_only": "El escaneo rápido MFT solo admite unidades locales",
   "ntfs.err.non_ntfs": "{fs} usa escaneo estándar",
   "ntfs.err.need_31": "Requiere NTFS 3.1",
@@ -770,8 +740,21 @@
   "ntfs.err.incomplete": "Escaneo $MFT incompleto",
   "ntfs.err.ext_mismatch": "Los registros de extensión MFT no coinciden con los registros base",
   "ntfs.err.dup_path": "Ruta MFT duplicada; es posible que el volumen esté cambiando",
-
   "windows.downloads_label": "Descargas de Windows",
   "windows.shell_error": "Error de Windows Shell 0x{code:08X}",
-  "windows.recycle_cancelled": "Operación de la Papelera de reciclaje cancelada, o Windows no puede mover este archivo"
+  "windows.recycle_cancelled": "Operación de la Papelera de reciclaje cancelada, o Windows no puede mover este archivo",
+  "breadcrumb.all_drives": "Todas las unidades",
+  "col.disk_total": "Capacidad total",
+  "col.disk_used": "Usado",
+  "col.disk_free": "Libre",
+  "col.disk_usage": "Uso",
+  "col.scanned_size": "Tamaño escaneado",
+  "col.share": "Proporción",
+  "chart.drives_title": "Capacidad de unidades · Haz clic en una unidad para explorar",
+  "chart.drive_stats": "Usado {used} ({pct:.1f}%) · Libre {free} · Total {total}",
+  "chart.legend_scanned": "Archivos escaneados",
+  "chart.legend_other": "Sistema / Sin escanear",
+  "chart.legend_free": "Espacio libre",
+  "chart.tooltip_folder": "{name}\nTamaño: {size} ({pct:.1f}% de este nivel) · {count:,} archivos",
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Libre: {free}\nEscaneado: {scanned} · {count:,} archivos"
 }
