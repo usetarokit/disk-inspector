@@ -10,22 +10,22 @@ Find out what fills your Windows drive and what it would take to recover the spa
 
 [![Quick Clean showing reclaimable space, safety ratings and cleanup methods](docs/images/quick-clean-en.png)](docs/images/quick-clean-en.png)
 
-### Install v0.2.1
+### Install v0.2.2
 
-Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.1), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
 
 | Edition | Getting started |
 | --- | --- |
-| Installer | Double-click `TaroKit-DiskInspector-Setup-0.2.1.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
-| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.2.1.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.2.2.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
+| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.2.2.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
 | Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
 
-> **Windows SmartScreen:** The v0.2.1 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
+> **Windows SmartScreen:** The v0.2.2 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
 
 **Install from PowerShell.** Open PowerShell in the folder containing the installer and run the command below. It waits for silent installation to finish. Open the app from Start afterward.
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### First scan
@@ -71,22 +71,22 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 
 [![一鍵清理的繁體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
 
-### 安裝 v0.2.1
+### 安裝 v0.2.2
 
-從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.1) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.2.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
 
 | 方式 | 操作 |
 | --- | --- |
-| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.2.1.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
-| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.2.1.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.2.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
+| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.2.2.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
 | 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
 
-> **Windows SmartScreen 提示：** v0.2.1 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
+> **Windows SmartScreen 提示：** v0.2.2 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
 
 **PowerShell 靜默安裝。** 在安裝檔所在的資料夾開啟 PowerShell 並執行以下指令。安裝完成後，從開始功能表開啟程式。
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.2.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### 設計與建置

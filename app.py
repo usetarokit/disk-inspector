@@ -36,7 +36,7 @@ FONT = i18n.ui_font()
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
 APP_TITLE = t('app.title')
 TAGLINE = t('app.tagline')
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
@@ -1644,10 +1644,10 @@ class App:
             redraw()
             return redraw
 
+        footer = ttk.Frame(panel)
+        footer.pack(side='bottom', fill='x', pady=(10, 0))
         redraw_models = area(t('dialog.model_folders_title'), t('dialog.model_folders_sub'), models)
         redraw_workflows = area(t('dialog.workflow_folders_title'), t('dialog.workflow_folders_sub'), workflows)
-        footer = ttk.Frame(panel)
-        footer.pack(fill='x', pady=(10, 0))
 
         def run():
             if not models or not workflows:
@@ -1704,16 +1704,10 @@ class App:
         dialog.title(title)
         width, height = fit_window(dialog, 720, 375)
         dialog.geometry(f'{width}x{height}')
+        dialog.minsize(*fit_window(dialog, 480, 240))
         dialog.transient(parent)
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill='both', expand=True)
-        text = tk.Text(panel, bg=PANEL, fg=INK, wrap='word', font=(FONT, BODY))
-        vertical = ttk.Scrollbar(panel, orient='vertical', command=text.yview)
-        text.configure(yscrollcommand=vertical.set)
-        vertical.pack(side='right', fill='y')
-        text.pack(side='left', fill='both', expand=True)
-        text.insert('1.0', contents)
-        text.configure(state='disabled')
         previous_grab = parent.grab_current()
 
         def close():
@@ -1721,11 +1715,20 @@ class App:
             if previous_grab is not None:
                 previous_grab.grab_set()
 
+        button(panel, t('btn.close'), close).pack(side='bottom', anchor='e', pady=(8, 0))
+        box = ttk.Frame(panel)
+        box.pack(fill='both', expand=True)
+        text = tk.Text(box, height=1, bg=PANEL, fg=INK, wrap='word', font=(FONT, BODY))
+        vertical = ttk.Scrollbar(box, orient='vertical', command=text.yview)
+        text.configure(yscrollcommand=vertical.set)
+        vertical.pack(side='right', fill='y')
+        text.pack(side='left', fill='both', expand=True)
+        text.insert('1.0', contents)
+        text.configure(state='disabled')
         if previous_grab is not None:
             dialog.grab_set()
         dialog.bind('<Escape>', lambda _: close())
         dialog.protocol('WM_DELETE_WINDOW', close)
-        button(panel, t('btn.close'), close).pack(anchor='e', pady=(6, 0))
 
     def preview(self):
         rows = self.selection()
@@ -1741,18 +1744,8 @@ class App:
         panel.pack(fill='both', expand=True)
         ttk.Label(panel, font=(FONT, 13, 'bold'), text=t('dialog.recycle_heading', count=len(rows), size=pretty(sum(row['size'] for row in rows)))).pack(anchor='w')
         ttk.Label(panel, text=t('dialog.recycle_warning'), wraplength=width - px(dialog, 48)).pack(anchor='w', pady=(5, 10))
-        listing = ttk.Frame(panel)
-        listing.pack(fill='both', expand=True)
-        text = tk.Text(listing, wrap='word', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
-        scrollbar = ttk.Scrollbar(listing, orient='vertical', command=text.yview)
-        text.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side='right', fill='y')
-        text.pack(fill='both', expand=True)
-        for row in rows:
-            text.insert('end', f"{row['path']}\n{pretty(row['size'])} · {row['reason']}\n\n")
-        text.configure(state='disabled')
         footer = ttk.Frame(panel)
-        footer.pack(fill='x', pady=(10, 0))
+        footer.pack(side='bottom', fill='x', pady=(10, 0))
 
         def proceed():
             dialog.destroy()
@@ -1762,6 +1755,16 @@ class App:
         cancel = button(footer, t('btn.cancel'), dialog.destroy)
         cancel.pack(side='right', padx=8)
         cancel.focus_set()
+        listing = ttk.Frame(panel)
+        listing.pack(fill='both', expand=True)
+        text = tk.Text(listing, height=1, wrap='word', font=(FONT, BODY), bg=PANEL, fg=INK, padx=8, pady=8)
+        scrollbar = ttk.Scrollbar(listing, orient='vertical', command=text.yview)
+        text.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right', fill='y')
+        text.pack(fill='both', expand=True)
+        for row in rows:
+            text.insert('end', f"{row['path']}\n{pretty(row['size'])} · {row['reason']}\n\n")
+        text.configure(state='disabled')
         dialog.bind('<Escape>', lambda _: dialog.destroy())
         dialog.grab_set()
 
