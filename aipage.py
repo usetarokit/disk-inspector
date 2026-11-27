@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import aimodels
+import charts
 import windows
 from devpages import (BG, INK, LEVELS, OFF, ON, Page, chip, confirm, load_cache, pretty, save_cache,
                       stamp, ui_font)
@@ -51,6 +52,9 @@ class AiModels(Page):
         select.pack(side='right')
         select.bind('<<ComboboxSelected>>', lambda _: self.resort())
         ttk.Label(legend, text=t('label.show')).pack(side='right', padx=6)
+
+        self.chart = charts.ChartCanvas(self.frame, height=76)
+        self.chart.pack(fill='x', pady=(0, 6))
 
         bottom = self.footer()
         row = ttk.Frame(bottom)
@@ -204,6 +208,52 @@ class AiModels(Page):
         self.summary.configure(text=t('ai.summary', count=len(chosen), selected=pretty(sum(m.size for m in chosen)),
                                       total_count=len(self.found), total_size=pretty(total), extra=extra))
         self.delete_button.state(['!disabled'] if chosen and not self.busy else ['disabled'])
+        self.update_chart()
+
+    def update_chart(self):
+        buckets = {}
+        for m in self.found.values():
+            src = 'ComfyUI / SD' if m.source == 'ComfyUI／SD' else m.source
+            prev_sz, prev_cnt = buckets.get(src, (0, 0))
+            buckets[src] = (prev_sz + m.size, prev_cnt + 1)
+        ordered = sorted(buckets.items(), key=lambda kv: kv[1][0], reverse=True)
+        total = sum(m.size for m in self.found.values())
+        duplicates = sum(m.size for m in self.found.values() if m.duplicate_of)
+        current = self._label_to_filter.get(self.filter.get(), 'all')
+        segments = [
+            {
+                'key': src,
+                'label': f'{src} ({pretty(sz)})',
+                'value': sz,
+                'color': charts.PALETTE[i % len(charts.PALETTE)],
+                'active': current == src,
+                'tooltip': t('chart.ai_tip', source=src, size=pretty(sz), count=cnt,
+                             pct=(sz / total * 100 if total else 0.0)),
+            }
+            for i, (src, (sz, cnt)) in enumerate(ordered)
+        ]
+        if duplicates:
+            right_text = t('chart.ai_right', total=pretty(total), dupes=pretty(duplicates))
+        elif total:
+            right_text = t('chart.ai_right_nodup', total=pretty(total))
+        else:
+            right_text = ''
+        self.chart.set_stacked(
+            t('chart.ai_title'),
+            segments,
+            total=total,
+            right_text=right_text,
+            height=76,
+            on_click=self.on_chart_click,
+            empty_text=t('chart.ai_empty'),
+        )
+
+    def on_chart_click(self, source):
+        if self._label_to_filter.get(self.filter.get(), 'all') == source:
+            self.filter.set(t('ai.filter_all'))
+        elif source in self._label_to_filter:
+            self.filter.set(source)
+        self.resort()
 
     def click(self, event):
         iid = self.tree.identify_row(event.y)

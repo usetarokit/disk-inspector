@@ -21,6 +21,7 @@ import i18n
 from i18n import t
 
 import aipage
+import charts
 import comfy
 import devpages
 import engine
@@ -40,6 +41,7 @@ KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = i18n.resource_path('assets')
 PAGE = 250
 PAGE_KEYS = {'quick', 'projects', 'ai', 'about'}
+VIZ_MODES = {'types', 'age', 'models', 'large', 'dupes', 'downloads', 'old', 'all', 'growth', 'plan'}
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
                   verdict.RED: ('#8b1d1d', '#fdeceb')}
 # ComfyUI reference status -> verdict colour: unused models are the deletion candidates.
@@ -133,6 +135,14 @@ def scope_custom():
 
 def language_options():
     return [('auto', t('lang.auto')), *i18n.SUPPORTED_LOCALES]
+
+
+def kind_search_sql(search):
+    matched = [c for c in verdict.TYPE_CODES if search in c or search in verdict.type_label(c).lower()]
+    if matched:
+        placeholders = ','.join('?' for _ in matched)
+        return f'(instr(lower(kind), ?) > 0 OR kind IN ({placeholders}))', [search, *matched]
+    return 'instr(lower(kind), ?) > 0', [search]
 
 
 def is_drive_root(path):
@@ -329,6 +339,7 @@ class App:
         self.partial = False
         self.baseline_info = self.plan_info = None
         self.baseline_lock = threading.Lock()
+        self.upgrade_lock = threading.Lock()
         self.growth_baselines = []
         self.growth_choice = tk.StringVar()
         self.growth_selected_path = None
@@ -348,6 +359,9 @@ class App:
         self.empty_text = ''
         self.page_text = tk.StringVar()
         self.metrics = [tk.StringVar(value='—') for _ in range(4)]
+        self.card_bars = []
+        self.viz_cache = None
+        self.pending_viz_key = None
         self.rows = {}
         self.nav = {}
         self.chart_data = []
@@ -485,6 +499,7 @@ class App:
 
         cards = tk.Frame(main, bg=BG)
         cards.pack(fill='x', pady=(0, 13))
+        self.card_bars = []
         for index, title in enumerate((t('card.scanned_files'), t('card.total_size'), t('card.deletable'), t('card.duplicates'))):
             card = tk.Frame(cards, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
                             padx=unit(12), pady=unit(3 if self.short_window else 7))
@@ -492,6 +507,9 @@ class App:
             cards.columnconfigure(index, weight=1, uniform='card')
             tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=(font, 8), anchor='w').pack(fill='x')
             tk.Label(card, textvariable=self.metrics[index], bg=PANEL, fg=ACCENT, font=('Segoe UI', 15, 'bold'), anchor='w').pack(fill='x')
+            bar = charts.MiniBar(card)
+            bar.pack(fill='x', pady=(unit(4), 0))
+            self.card_bars.append(bar)
 
         heading = ttk.Frame(main)
         heading.pack(fill='x')
@@ -524,6 +542,7 @@ class App:
         self.chart.bind('<Button-1>', self.chart_click)
         self.chart.bind('<Motion>', self.chart_motion)
         self.chart.bind('<Leave>', self.chart_leave)
+        self.viz_chart = charts.ChartCanvas(main, height=76)
 
         table_frame = ttk.Frame(main)
         self.table_frame = table_frame
@@ -610,6 +629,7 @@ class App:
 
         i18n.set_locale(code)
         self.hide_chart_tooltip()
+        self.viz_chart.hide_tooltip()
         self.root.title(f'{app_title()} {VERSION}')
         self.language_var.set(dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
         self.verdict_filter.set(dict(verdict_filter_options()).get(verdict_code, t('filter.all')))
@@ -632,6 +652,8 @@ class App:
         self.chart_tooltips.clear()
         self.download_cache = (None, [])
         self.page_count = (None, None)
+        self.viz_cache = None
+        self.pending_viz_key = None
 
         self.style()
         self.build()
@@ -736,6 +758,8 @@ class App:
         self.metrics[1].set(pretty(0))
         self.metrics[2].set('—')
         self.metrics[3].set('—')
+        for bar in self.card_bars:
+            bar.set_ratio(0)
         methods = {}
 
         def stage(root, message, selected):
@@ -801,14 +825,34 @@ class App:
                     self.loading_count = False
                     self.page_text.set(self.count_label(total))
                 continue
+            if event == 'viz':
+                token, mode, viz_payload = value
+                if self.pending_viz_key is not None and self.pending_viz_key[0] == token:
+                    self.viz_cache = (self.pending_viz_key[1], viz_payload)
+                if token == self.view_token and mode == self.mode:
+                    self.render_viz(mode, viz_payload)
+                continue
             if event == 'cards':
                 self.metrics[2].set(pretty(value))
+                if len(self.card_bars) > 2:
+                    self.card_bars[2].set_ratio(
+                        min(1.0, value / self.total) if self.total else 0,
+                        charts.VERDICT_COLORS['green'],
+                    )
                 continue
             if event == 'auto_baseline_saved':
                 if self.mode == 'growth':
                     self.refresh_growth_baselines()
                     if self.baseline_info is None and self.growth_baselines and not self.job:
                         self.auto_compare_growth()
+                continue
+            if event == 'db_upgraded':
+                if self.database == value and not self.job:
+                    self.viz_cache = None
+                    self.page_count = (None, None)
+                    self.update_cards()
+                    if self.active_page not in PAGE_KEYS:
+                        self.refresh(preserve_scroll=True)
                 continue
             if event == 'scan_stage':
                 root, message, selected = value
@@ -962,6 +1006,7 @@ class App:
             if 'what' not in columns:
                 raise sqlite3.Error('older index format')
             connection.execute('PRAGMA journal_mode=WAL')
+            user_version = connection.execute('PRAGMA user_version').fetchone()[0]
             groups, reclaim = connection.execute(
                 'SELECT count(*), coalesce(sum(r), 0) FROM (SELECT max(reclaim) AS r FROM duplicates GROUP BY digest)').fetchone()
         except sqlite3.Error:
@@ -988,6 +1033,8 @@ class App:
         self.update_cards()
         if not self.partial and self.scan_date:
             self.schedule_auto_baseline(self.database, self.scan_date)
+        if user_version < engine.SCHEMA_VERSION:
+            self.schedule_db_upgrade(self.database)
 
     def restore_models(self):
         try:
@@ -1001,10 +1048,19 @@ class App:
         if self.db is None:
             for metric in self.metrics:
                 metric.set('—')
+            for bar in self.card_bars:
+                bar.set_ratio(0)
             return
         self.metrics[0].set(f'{self.count:,}')
         self.metrics[1].set(pretty(self.total))
         self.metrics[2].set(t('label.calculating'))
+        if len(self.card_bars) == 4:
+            full_ratio = 1.0 if self.total > 0 else 0
+            self.card_bars[0].set_ratio(full_ratio, charts.ACCENT)
+            self.card_bars[1].set_ratio(full_ratio, charts.ACCENT)
+            self.card_bars[2].set_ratio(0, charts.VERDICT_COLORS['green'])
+            dupe_ratio = min(1.0, self.dupe_summary[2] / self.total) if self.dupe_summary and self.total else 0
+            self.card_bars[3].set_ratio(dupe_ratio, charts.VERDICT_COLORS['amber'])
         uri = self.database.resolve().as_uri() + '?mode=ro'
 
         def work():
@@ -1063,6 +1119,7 @@ class App:
 
     def show(self, mode, *, folder=None, kind=None, age=None, preserve_state=None):
         self.hide_chart_tooltip()
+        self.viz_chart.hide_tooltip()
         self.active_page = mode
         for key, widget in self.nav.items():
             widget.configure(bg=NAV_HOVER if key == mode else NAV)
@@ -1097,6 +1154,8 @@ class App:
             child.destroy()
         self.compare_button.pack_forget()
         self.chart.pack_forget()
+        self.viz_chart.hide_tooltip()
+        self.viz_chart.pack_forget()
         if mode in ('large', 'dupes', 'old'):
             label, variable = ((t('label.min_days'), self.days) if mode == 'old' else (t('label.min_gb'), self.large_threshold)
                                if mode == 'large' else (t('label.min_gb'), self.threshold))
@@ -1110,6 +1169,9 @@ class App:
                 button(self.criteria, t('btn.apply'), self.apply_filter).pack(side='left', padx=4)
         if mode == 'overview':
             self.chart.pack(fill='x', pady=(0, 8), before=self.table_frame)
+        elif mode in VIZ_MODES:
+            self.viz_chart.clear()
+            self.viz_chart.pack(fill='x', pady=(0, 8), before=self.table_frame)
         if mode == 'growth':
             ttk.Label(self.criteria, text=t('label.baseline')).pack(side='left', padx=(0, 4))
             self.growth_combo = ttk.Combobox(self.criteria, textvariable=self.growth_choice, state='readonly', width=26)
@@ -1244,8 +1306,9 @@ class App:
             if mode == 'age':
                 values.extend(cutoffs)
             elif search:
-                where.append('instr(lower(kind), ?) > 0')
-                values.append(search)
+                cond, params = kind_search_sql(search)
+                where.append(cond)
+                values.extend(params)
             query = f'SELECT {group}, sum(size) AS size, count(*) AS count FROM {source}'
             query += self.where_sql(where) + f' GROUP BY {group}'
             return columns, self.sorted_query(query, [], key, descending, columns, group), values
@@ -1355,6 +1418,8 @@ class App:
             return date(value)
         if key == 'digest':
             return value if export else value[:10]
+        if key == 'kind':
+            return verdict.type_label(value)
         if key == 'age':
             return age_labels()[value]
         if key == 'advice':
@@ -1414,7 +1479,8 @@ class App:
             tk.Label(self.breadcrumb_bar, text=context, bg=BG, fg=MUTED, font=(font, BODY)).pack(side='left')
 
     def refresh(self, preserve_scroll=False):
-        context = self.folder if self.mode == 'overview' else self.file_folder or self.type_filter
+        type_label = verdict.type_label(self.type_filter) if self.type_filter is not None else None
+        context = self.folder if self.mode == 'overview' else self.file_folder or type_label
         if self.age_filter is not None:
             context = age_labels()[self.age_filter]
         self.render_breadcrumb(context)
@@ -1477,6 +1543,11 @@ class App:
                     connection.set_progress_handler(None, 0)
         self.render_view(columns, rows, chart_data, preserve_scroll,
                          self.page_label(connection, statement, values, live=live) if rows or self.page else '')
+        if self.mode == 'models':
+            viz_payload = self.compute_viz(self.models_db, 'models', self.viz_context('models'))
+            self.render_viz('models', viz_payload)
+        elif self.mode in VIZ_MODES:
+            self.render_viz(self.mode, None)
 
     def load_view(self, columns, statement, values, preserve_scroll):
         """Run the page query on a worker thread so the window never freezes on multi-million-row tables."""
@@ -1501,6 +1572,14 @@ class App:
         mode, folder, page = self.mode, self.folder, self.page
         count_key = (statement, tuple(values), self.scan_date, self.count)
         cached = self.page_count[1] if self.page_count[0] == count_key else None
+        viz_ctx = self.viz_context(mode) if mode in VIZ_MODES else None
+        viz_key = (mode, viz_ctx, self.scan_date, self.count, self.total,
+                   self.dupe_summary, self.baseline_info, self.plan_info) if mode in VIZ_MODES else None
+        viz_hit = viz_key is not None and self.viz_cache is not None and self.viz_cache[0] == viz_key
+        if viz_hit:
+            self.render_viz(mode, self.viz_cache[1])
+        else:
+            self.pending_viz_key = (token, viz_key)
 
         def work():
             connection = engine.connect(uri)
@@ -1513,6 +1592,9 @@ class App:
                 if cached is None and (rows or page):
                     total = connection.execute(f'SELECT count(*) FROM ({statement})', values).fetchone()[0]
                     self.events.put(('count', (token, count_key, total)))
+                if mode in VIZ_MODES and not viz_hit:
+                    viz_payload = self.compute_viz(connection, mode, viz_ctx)
+                    self.events.put(('viz', (token, mode, viz_payload)))
             except sqlite3.Error:
                 pass  # interrupted by a newer view, or the index was replaced by a new scan
             finally:
@@ -1522,6 +1604,328 @@ class App:
 
         self.loading_count = cached is None
         threading.Thread(target=work, daemon=True).start()
+
+    def viz_context(self, mode):
+        """Snapshot filter parameters on the main thread for thread-safe chart queries."""
+        if mode == 'types':
+            return ('types', self.query_text)
+        if mode == 'age':
+            cutoffs = tuple(int((time.time() - days * engine.DAY) * 1_000_000_000) for days in (30, 90, 365))
+            return ('age', cutoffs)
+        if mode == 'models':
+            return ('models', self.query_text)
+        if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
+            cutoffs = (tuple(int((time.time() - days * engine.DAY) * 1_000_000_000) for days in (30, 90, 365))
+                       if self.age_filter is not None else ())
+            large_min = (self.minimum(quiet=True, variable=self.large_threshold) or engine.GIB // 2) if mode == 'large' else None
+            old_cutoff = int((time.time() - (self.old_days(quiet=True) or 365) * engine.DAY) * 1_000_000_000) if mode == 'old' else None
+            dl_roots = tuple(self.download_roots()) if mode == 'downloads' else ()
+            return (mode, self.query_text, self.file_folder, self.type_filter, self.age_filter,
+                    cutoffs, large_min, old_cutoff, dl_roots)
+        if mode == 'growth':
+            return ('growth',)
+        if mode == 'plan':
+            return ('plan', self.plan_info is not None)
+        return (mode,)
+
+    def compute_viz(self, connection, mode, ctx):
+        """Run lightweight chart aggregate queries (safe on worker or main thread)."""
+        if connection is None:
+            return None
+        if mode == 'types':
+            _, search = ctx
+            if search:
+                cond, params = kind_search_sql(search)
+                where = f' WHERE {cond}'
+            else:
+                where, params = '', ()
+            rows = [(r['kind'], r['size'] or 0, r['count']) for r in connection.execute(
+                f'SELECT kind, coalesce(sum(size), 0) AS size, count(*) AS count FROM files{where} GROUP BY kind ORDER BY size DESC LIMIT 8',
+                params,
+            ).fetchall()]
+            total = connection.execute(f'SELECT coalesce(sum(size), 0) FROM files{where}', params).fetchone()[0]
+            return rows, total
+        if mode == 'age':
+            _, cutoffs = ctx
+            bins = 'CASE WHEN mtime > ? THEN 0 WHEN mtime > ? THEN 1 WHEN mtime > ? THEN 2 ELSE 3 END'
+            rows = connection.execute(
+                f'SELECT age, coalesce(sum(size), 0) AS size, count(*) AS count FROM (SELECT size, {bins} AS age FROM files) GROUP BY age',
+                cutoffs,
+            ).fetchall()
+            return {r['age']: (r['size'] or 0, r['count']) for r in rows}
+        if mode == 'models':
+            _, search = ctx
+            if search:
+                rows = connection.execute(
+                    "SELECT status, coalesce(sum(size), 0) AS size, count(*) AS count FROM models "
+                    "WHERE instr(lower(path || ' ' || name || ' ' || workflows), ?) > 0 GROUP BY status",
+                    (search,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    'SELECT status, coalesce(sum(size), 0) AS size, count(*) AS count FROM models GROUP BY status'
+                ).fetchall()
+            totals = {}
+            for r in rows:
+                code = comfy.normalize_status(r['status'])
+                prev_sz, prev_cnt = totals.get(code, (0, 0))
+                totals[code] = (prev_sz + (r['size'] or 0), prev_cnt + r['count'])
+            return totals
+        if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
+            _, search, file_folder, type_filter, age_filter, cutoffs, large_min, old_cutoff, dl_roots = ctx
+            where, values = [], []
+            if mode == 'dupes':
+                prefix_sql = 'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM files f JOIN duplicates d ON f.id=d.id'
+            elif mode == 'downloads':
+                ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in dl_roots) or '0'
+                prefix_sql = (f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) '
+                              'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM f')
+                for root in dl_roots:
+                    prefix = root.rstrip(os.sep) + os.sep
+                    values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
+            else:
+                prefix_sql = 'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM files f'
+                if mode == 'large':
+                    where.append('f.size >= ?')
+                    values.append(large_min)
+                elif mode == 'old':
+                    where.append('f.mtime <= ?')
+                    values.append(old_cutoff)
+            if file_folder is not None:
+                where.append('f.folder=?')
+                values.append(file_folder)
+            if type_filter is not None:
+                where.append('f.kind=?')
+                values.append(type_filter)
+            if age_filter is not None:
+                bins = 'CASE WHEN f.mtime > ? THEN 0 WHEN f.mtime > ? THEN 1 WHEN f.mtime > ? THEN 2 ELSE 3 END'
+                where.append(f'({bins}) = ?')
+                values.extend([*cutoffs, age_filter])
+            if search:
+                where.append('instr(lower(f.path), ?) > 0')
+                values.append(search)
+            rows = connection.execute(prefix_sql + self.where_sql(where) + ' GROUP BY f.advice', values).fetchall()
+            totals = {verdict.GREEN: [0, 0], verdict.AMBER: [0, 0], verdict.RED: [0, 0]}
+            for r in rows:
+                code = verdict.normalize(r['advice'])
+                if code in totals:
+                    totals[code][0] += r['size'] or 0
+                    totals[code][1] += r['count']
+            return {k: (v[0], v[1]) for k, v in totals.items()}
+        if mode == 'growth':
+            rows = connection.execute(
+                'SELECT f.name, f.path, g.delta, g.previous, f.size FROM files f JOIN growth g ON f.id=g.id ORDER BY abs(g.delta) DESC LIMIT 8'
+            ).fetchall()
+            return [(r['name'], r['path'], r['delta'], r['previous'], r['size']) for r in rows]
+        if mode == 'plan':
+            _, has_plan = ctx
+            if not has_plan:
+                return None
+            rows = connection.execute(
+                'SELECT action, coalesce(sum(estimate), 0) AS est, count(*) AS cnt FROM plan GROUP BY action'
+            ).fetchall()
+            return [(r['action'], r['est'] or 0, r['cnt']) for r in rows]
+        return None
+
+    def render_viz(self, mode, payload):
+        """Render the analysis page chart onto self.viz_chart (main thread)."""
+        if mode == 'types':
+            rows, total = payload if payload is not None else ([], 0)
+            items = []
+            for i, (kind, size, count) in enumerate(rows):
+                label = verdict.type_label(kind)
+                pct = (size / total * 100.0) if total else 0.0
+                items.append({
+                    'key': kind,
+                    'label': label,
+                    'value': size,
+                    'value_text': f'{pretty(size)} ({pct:.1f}%)',
+                    'color': charts.PALETTE[i % len(charts.PALETTE)],
+                    'tooltip': t('chart.types_tip', kind=label, size=pretty(size), pct=pct, count=count),
+                })
+            self.viz_chart.set_bars(
+                t('chart.types_title'),
+                items,
+                right_text=t('chart.total_tag', total=pretty(total)) if total else '',
+                max_items=8,
+                on_click=lambda kind: self.show('all', kind=kind),
+                empty_text=t('chart.no_data'),
+                compact=self.compact or self.short_window,
+            )
+            return
+        if mode == 'age':
+            labels = age_labels()
+            items = []
+            if payload and any(cnt > 0 for _, cnt in payload.values()):
+                total = sum(sz for sz, _ in payload.values())
+                for idx in range(4):
+                    sz, cnt = payload.get(idx, (0, 0))
+                    pct = (sz / total * 100.0) if total else 0.0
+                    items.append({
+                        'key': idx,
+                        'label': labels[idx],
+                        'value': sz,
+                        'value_text': f'{pretty(sz)} ({pct:.1f}%)',
+                        'color': charts.AGE_COLORS[idx],
+                        'tooltip': t('chart.age_tip', label=labels[idx], size=pretty(sz), pct=pct, count=cnt),
+                    })
+            else:
+                total = 0
+            self.viz_chart.set_bars(
+                t('chart.age_title'),
+                items,
+                right_text=t('chart.total_tag', total=pretty(total)) if total else '',
+                max_items=4,
+                on_click=lambda age: self.show('all', age=age),
+                empty_text=t('chart.no_data'),
+                compact=self.compact or self.short_window,
+            )
+            return
+        if mode == 'models':
+            totals = payload or {}
+            total = sum(sz for sz, _ in totals.values())
+            current = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
+            order = (comfy.STATUS_UNUSED, comfy.STATUS_AMBIGUOUS, comfy.STATUS_NO_WORKFLOWS,
+                     comfy.STATUS_MISSING, comfy.STATUS_DIRECT)
+            segments = []
+            for code in order:
+                sz, cnt = totals.get(code, (0, 0))
+                if cnt <= 0:
+                    continue
+                pct = (sz / total * 100.0) if total else 0.0
+                status_text = comfy.status_label(code)
+                segments.append({
+                    'key': code,
+                    'label': f'{status_text} ({pretty(sz)})',
+                    'value': sz,
+                    'color': charts.VERDICT_COLORS[MODEL_COLORS[code]],
+                    'active': current == code,
+                    'tooltip': t('chart.models_tip', status=status_text, size=pretty(sz), count=cnt, pct=pct),
+                })
+            self.viz_chart.set_stacked(
+                t('chart.models_title'),
+                segments,
+                total=total,
+                right_text=t('chart.total_tag', total=pretty(total)) if total else '',
+                height=76,
+                on_click=self.toggle_model_filter,
+                empty_text=t('chart.no_data'),
+            )
+            return
+        if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
+            totals = payload or {}
+            total = sum(sz for sz, _ in totals.values())
+            current = {lbl: c for c, lbl in verdict_filter_options()}.get(self.verdict_filter.get(), 'all')
+            segments = []
+            if total > 0:
+                for code in (verdict.GREEN, verdict.AMBER, verdict.RED):
+                    sz, cnt = totals.get(code, (0, 0))
+                    pct = (sz / total * 100.0) if total else 0.0
+                    lbl = verdict.label(code)
+                    segments.append({
+                        'key': code,
+                        'label': f'{lbl} ({pretty(sz)})',
+                        'value': sz,
+                        'color': charts.VERDICT_COLORS[code],
+                        'active': current == code,
+                        'tooltip': t('chart.verdict_tip', label=lbl, size=pretty(sz), count=cnt, pct=pct),
+                    })
+            self.viz_chart.set_stacked(
+                t('chart.verdict_title'),
+                segments,
+                total=total,
+                right_text=t('chart.total_tag', total=pretty(total)) if total else '',
+                height=74,
+                on_click=self.toggle_verdict_filter,
+                empty_text=t('chart.no_data'),
+            )
+            return
+        if mode == 'growth':
+            rows = payload or []
+            items = []
+            for name, path, delta, prev, size in rows:
+                value_text = f'{"+" if delta >= 0 else "−"}{pretty(abs(delta))}'
+                items.append({
+                    'key': name,
+                    'label': name,
+                    'delta': delta,
+                    'value_text': value_text,
+                    'tooltip': t('chart.growth_tip', name=name, delta=value_text,
+                                 prev=pretty(prev), now=pretty(size), path=path),
+                })
+            right_text = ''
+            if self.baseline_info and self.job != 'scan':
+                _, _, grown, smaller = self.baseline_info
+                right_text = t('chart.growth_right', grown=pretty(grown), smaller=pretty(-smaller))
+            self.viz_chart.set_diverging(
+                t('chart.growth_title'),
+                items,
+                right_text=right_text,
+                max_items=8,
+                on_click=self.on_growth_chart_click,
+                empty_text=t('chart.growth_empty'),
+            )
+            return
+        if mode == 'plan':
+            if self.plan_info is None or payload is None:
+                self.viz_chart.set_gauge(t('chart.plan_empty_title'), [], 0, empty_text=t('chart.plan_empty'))
+                return
+            volume, target, total, _, _ = self.plan_info
+            grouped = {}
+            for action, est, cnt in payload:
+                canon = ('deletable' if action in ('deletable', '可刪除')
+                         else 'duplicate' if action in ('duplicate', '重複副本') else action)
+                prev_est, prev_cnt = grouped.get(canon, (0, 0))
+                grouped[canon] = (prev_est + est, prev_cnt + cnt)
+            order = ['deletable', 'duplicate', *[k for k in grouped if k not in ('deletable', 'duplicate')]]
+            denom = max(target, sum(est for est, _ in grouped.values()))
+            segments = []
+            for idx, canon in enumerate(order):
+                if canon not in grouped:
+                    continue
+                est, cnt = grouped[canon]
+                if est <= 0 and cnt <= 0:
+                    continue
+                color = (
+                    charts.VERDICT_COLORS['green'] if canon == 'deletable'
+                    else charts.ACCENT if canon == 'duplicate'
+                    else charts.PALETTE[idx % len(charts.PALETTE)]
+                )
+                action_label = engine.plan_action_label(canon)
+                pct = (est / denom * 100.0) if denom else 0.0
+                segments.append({
+                    'key': canon,
+                    'label': f'{action_label} ({pretty(est)})',
+                    'value': est,
+                    'color': color,
+                    'tooltip': t('chart.plan_tip', action=action_label, size=pretty(est), count=cnt, pct=pct),
+                })
+            pct_done = (total / target * 100.0) if target else 0.0
+            self.viz_chart.set_gauge(
+                t('chart.plan_title', volume=volume),
+                segments,
+                target,
+                right_text=t('chart.plan_right', total=pretty(total), target=pretty(target), pct=pct_done),
+                empty_text=t('chart.plan_empty'),
+            )
+
+    def toggle_model_filter(self, code):
+        opts = dict(model_filter_options())
+        current = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
+        next_code = 'all' if current == code else code
+        self.model_filter.set(opts.get(next_code, opts['all']))
+        self.apply_filter()
+
+    def toggle_verdict_filter(self, code):
+        opts = dict(verdict_filter_options())
+        current = {lbl: c for c, lbl in verdict_filter_options()}.get(self.verdict_filter.get(), 'all')
+        next_code = 'all' if current == code else code
+        self.verdict_filter.set(opts.get(next_code, opts['all']))
+        self.apply_filter()
+
+    def on_growth_chart_click(self, name):
+        self.search.set(name)
+        self.apply_filter()
 
     def drive_display_name(self, path):
         label = self.volume_labels.get(path) or ''
@@ -2040,6 +2444,24 @@ class App:
 
         self.launch('save', t('status.saving_baseline'), task)
 
+    def schedule_db_upgrade(self, db_path):
+        if not db_path:
+            return
+        db_copy = Path(db_path)
+
+        def work():
+            with self.upgrade_lock:
+                try:
+                    updated = engine.upgrade_game_classification(
+                        db_copy, cancel=lambda: self.closing or self.database != db_copy
+                    )
+                except (OSError, sqlite3.Error):
+                    return
+            if updated and not self.closing and self.database == db_copy:
+                self.events.put(('db_upgraded', db_copy))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def schedule_auto_baseline(self, db_path, scan_date):
         if not db_path or not scan_date:
             return
@@ -2398,7 +2820,10 @@ class App:
 
 def remove_database(path):
     for suffix in ('', '-wal', '-shm', '-journal'):
-        Path(str(path) + suffix).unlink(missing_ok=True)
+        try:
+            Path(str(path) + suffix).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def clean_index_directory(directory):

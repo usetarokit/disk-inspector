@@ -14,6 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import charts
 import cleaners
 import i18n
 import projects
@@ -229,6 +230,9 @@ class QuickClean(Page):
             chip(legend, color, background, t(text_key))
         chip(legend, '#9aa3b2', PANEL, t('level.blocked_legend'))
 
+        self.chart = charts.ChartCanvas(self.frame, height=76)
+        self.chart.pack(fill='x', pady=(0, 6))
+
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
@@ -380,6 +384,55 @@ class QuickClean(Page):
         selected = sum(self.measures[key].eligible for key in self.checked if key in self.measures)
         self.summary.configure(text=t('quick.summary', count=len(self.checked), size=pretty(selected)))
         self.clean_button.state(['!disabled'] if self.checked and not self.busy else ['disabled'])
+        self.update_chart()
+
+    def update_chart(self):
+        safe_bytes = safe_count = 0
+        cost_bytes = cost_count = 0
+        for target in cleaners.CATALOG:
+            measured = self.measures.get(target.key)
+            if not measured or measured.eligible <= 0:
+                continue
+            if target.safety == cleaners.SAFE:
+                safe_bytes += measured.eligible
+                safe_count += 1
+            elif target.safety == cleaners.COST:
+                cost_bytes += measured.eligible
+                cost_count += 1
+        total_cleanable = safe_bytes + cost_bytes
+        selected = sum(self.measures[key].eligible for key in self.checked if key in self.measures)
+        segments = []
+        if safe_bytes > 0 or total_cleanable == 0:
+            segments.append({
+                'key': 'safe',
+                'label': t('chart.quick_safe', size=pretty(safe_bytes)),
+                'value': safe_bytes,
+                'color': charts.VERDICT_COLORS['green'],
+                'tooltip': t('chart.quick_tip_safe', size=pretty(safe_bytes), count=safe_count),
+            })
+        if cost_bytes > 0 or total_cleanable == 0:
+            segments.append({
+                'key': 'cost',
+                'label': t('chart.quick_cost', size=pretty(cost_bytes)),
+                'value': cost_bytes,
+                'color': charts.VERDICT_COLORS['amber'],
+                'tooltip': t('chart.quick_tip_cost', size=pretty(cost_bytes), count=cost_count),
+            })
+        self.chart.set_stacked(
+            t('chart.quick_title'),
+            segments,
+            total=total_cleanable,
+            right_text=t('chart.quick_right', selected=pretty(selected), total=pretty(total_cleanable)) if total_cleanable else '',
+            height=76,
+            on_click=self.on_chart_click,
+            empty_text=t('chart.quick_empty'),
+            highlight_ratio=(selected / total_cleanable) if total_cleanable else None,
+            highlight_color=charts.ACCENT,
+        )
+
+    def on_chart_click(self, key):
+        if key == 'safe' and not self.busy:
+            self.select_all(True)
 
     def click(self, event):
         iid = self.tree.identify_row(event.y)
@@ -594,6 +647,9 @@ class ProjectArtifacts(Page):
         chip(legend, *LEVELS['safe'][:2], t('projects.legend_stale'))
         chip(legend, *LEVELS['cost'][:2], t('projects.legend_recent'))
 
+        self.chart = charts.ChartCanvas(self.frame, height=76)
+        self.chart.pack(fill='x', pady=(0, 6))
+
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
@@ -770,6 +826,54 @@ class ProjectArtifacts(Page):
         self.summary.configure(text=t('projects.summary', count=len(chosen), selected=pretty(sum(item.size for item in chosen)),
                                       total=pretty(total)))
         self.delete_button.state(['!disabled'] if chosen and not self.busy else ['disabled'])
+        self.update_chart()
+
+    def update_chart(self):
+        days = self.stale_days()
+        buckets = {}
+        total = stale_total = selected_total = 0
+        for item in self.found.values():
+            sz = item.size
+            is_stale = item.idle_days >= days
+            total += sz
+            if is_stale:
+                stale_total += sz
+            if item.path in self.checked:
+                selected_total += sz
+            prev_sz, prev_cnt, prev_stale = buckets.get(item.stack, (0, 0, 0))
+            buckets[item.stack] = (prev_sz + sz, prev_cnt + 1, prev_stale + (sz if is_stale else 0))
+        ordered = sorted(buckets.items(), key=lambda kv: kv[1][0], reverse=True)
+        if len(ordered) > 5:
+            top = ordered[:5]
+            rest = ordered[5:]
+            ordered = [
+                *top,
+                (t('chart.other'), (
+                    sum(v[0] for _, v in rest),
+                    sum(v[1] for _, v in rest),
+                    sum(v[2] for _, v in rest),
+                )),
+            ]
+        segments = [
+            {
+                'key': stack,
+                'label': f'{stack} ({pretty(sz)})',
+                'value': sz,
+                'color': charts.PALETTE[i % len(charts.PALETTE)],
+                'tooltip': t('chart.projects_tip', stack=stack, size=pretty(sz), count=cnt, stale=pretty(stale_sz)),
+            }
+            for i, (stack, (sz, cnt, stale_sz)) in enumerate(ordered)
+        ]
+        self.chart.set_stacked(
+            t('chart.projects_title'),
+            segments,
+            total=total,
+            right_text=t('chart.projects_right', stale=pretty(stale_total), total=pretty(total)) if total else '',
+            height=76,
+            empty_text=t('chart.projects_empty'),
+            highlight_ratio=(selected_total / total) if total else None,
+            highlight_color=charts.ACCENT,
+        )
 
     def click(self, event):
         iid = self.tree.identify_row(event.y)
