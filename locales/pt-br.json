@@ -756,5 +756,13 @@
   "chart.legend_other": "Sistema / Não verificado",
   "chart.legend_free": "Espaço livre",
   "chart.tooltip_folder": "{name}\nTamanho: {size} ({pct:.1f}% deste nível) · {count:,} arquivos",
-  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Livre: {free}\nVerificado: {scanned} · {count:,} arquivos"
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Livre: {free}\nVerificado: {scanned} · {count:,} arquivos",
+  "label.baseline": "Referência",
+  "btn.export_baseline": "Exportar…",
+  "btn.import_baseline": "Carregar arquivo…",
+  "growth.latest_tag": " (Anterior)",
+  "growth.no_baselines": "Sem referências anteriores",
+  "empty.growth_first": "Esta verificação foi salva automaticamente como referência. As alterações aparecerão automaticamente na próxima verificação.",
+  "empty.growth_partial": "Esta é uma verificação parcial. Faça uma verificação completa para comparar alterações automaticamente.",
+  "empty.growth_same": "Nenhum arquivo novo, maior ou menor em comparação com a referência selecionada."
 }

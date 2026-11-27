@@ -382,6 +382,92 @@ def scan_roots(connection):
     return sorted(normal(row['path']) for row in connection.execute('SELECT path FROM folders WHERE parent IS NULL'))
 
 
+BASELINE_KEEP = 5
+
+
+def scope_hash(roots):
+    key = '\n'.join(sorted(normal(path) for path in roots))
+    return hashlib.sha256(key.encode('utf-8')).hexdigest()[:12]
+
+
+def baselines_dir(directory):
+    return Path(directory) / 'baselines'
+
+
+def list_baselines(directory, roots, exclude_date=None):
+    """Return [(captured_ns, Path), ...] newest-first for matching scan roots."""
+    if not roots:
+        return []
+    folder = baselines_dir(directory)
+    if not folder.is_dir():
+        return []
+    prefix = f'auto-{scope_hash(roots)}-'
+    found = []
+    for path in folder.glob(f'{prefix}*.diskscan'):
+        connection = None
+        try:
+            connection = connect(path.resolve().as_uri() + '?mode=ro')
+            meta = connection.execute('SELECT version, captured FROM baseline_meta LIMIT 1').fetchone()
+            if not meta or meta['version'] != 1:
+                continue
+            captured = meta['captured']
+            if exclude_date is not None and captured == exclude_date:
+                continue
+            found.append((captured, path))
+        except (OSError, sqlite3.Error):
+            continue
+        finally:
+            if connection is not None:
+                connection.close()
+    found.sort(key=lambda item: item[0], reverse=True)
+    return found
+
+
+def prune_baselines(directory, roots, keep=BASELINE_KEEP):
+    folder = baselines_dir(directory)
+    if not folder.is_dir():
+        return
+    for temp in folder.glob('*.tmp'):
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+    entries = list_baselines(directory, roots)
+    for _, old_path in entries[keep:]:
+        try:
+            old_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def auto_save_baseline(db_path, directory, scan_date, cancel=None):
+    """Persist a compact baseline snapshot for a completed scan, keeping the latest N per scope."""
+    if not db_path or not Path(db_path).is_file() or not scan_date:
+        return None
+    connection = connect(Path(db_path).resolve().as_uri() + '?mode=ro')
+    try:
+        roots = scan_roots(connection)
+        if not roots:
+            return None
+        folder = baselines_dir(directory)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f'auto-{scope_hash(roots)}-{scan_date}.diskscan'
+        if target.is_file():
+            return target
+        temp = folder / f'auto-{scope_hash(roots)}-{scan_date}.tmp'
+        try:
+            save_baseline(connection, temp, cancel, scan_date)
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+        prune_baselines(directory, roots)
+        return target
+    finally:
+        connection.close()
+
+
 def save_baseline(connection, destination, cancel, scan_date):
     baseline = connect(destination)
     try:
@@ -394,7 +480,7 @@ def save_baseline(connection, destination, cancel, scan_date):
         baseline.executemany('INSERT INTO baseline_roots VALUES (?)', ((path,) for path in scan_roots(connection)))
         source = connection.execute('SELECT path, size FROM files')
         while batch := source.fetchmany(4096):
-            if cancel.is_set():
+            if cancel is not None and cancel.is_set():
                 raise Cancelled
             baseline.executemany('INSERT INTO baseline_files VALUES (?,?)', batch)
         baseline.commit()

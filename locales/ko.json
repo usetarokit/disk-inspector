@@ -756,5 +756,13 @@
   "chart.legend_other": "시스템 / 미스캔",
   "chart.legend_free": "남은 공간",
   "chart.tooltip_folder": "{name}\n크기: {size} (현재 위치의 {pct:.1f}%) · {count:,}개 파일",
-  "chart.tooltip_drive": "{name}\n전체: {total} · 사용: {used} ({pct:.1f}%) · 남음: {free}\n스캔됨: {scanned} · {count:,}개 파일"
+  "chart.tooltip_drive": "{name}\n전체: {total} · 사용: {used} ({pct:.1f}%) · 남음: {free}\n스캔됨: {scanned} · {count:,}개 파일",
+  "label.baseline": "비교 기준",
+  "btn.export_baseline": "내보내기…",
+  "btn.import_baseline": "파일 불러오기…",
+  "growth.latest_tag": " (이전 스캔)",
+  "growth.no_baselines": "이전 기준 없음",
+  "empty.growth_first": "이번 스캔이 자동으로 기준 저장되었습니다. 다음 스캔 완료 후 공간 변화가 자동으로 표시됩니다.",
+  "empty.growth_partial": "부분 스캔 결과입니다. 전체 스캔을 완료하면 공간 변화가 자동으로 비교됩니다.",
+  "empty.growth_same": "선택한 기준과 비교해 새로 생기거나 커지거나 줄어든 파일이 없습니다."
 }

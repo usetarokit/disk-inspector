@@ -328,6 +328,11 @@ class App:
         self.scan_date = None
         self.partial = False
         self.baseline_info = self.plan_info = None
+        self.baseline_lock = threading.Lock()
+        self.growth_baselines = []
+        self.growth_choice = tk.StringVar()
+        self.growth_selected_path = None
+        self.growth_combo = None
         self.target = tk.StringVar(value='20')
         self.plan_volume = tk.StringVar(value=next((p for p, f in self.drive_list if f), ''))
         self.scope = tk.StringVar(value=scope_all())
@@ -799,6 +804,12 @@ class App:
             if event == 'cards':
                 self.metrics[2].set(pretty(value))
                 continue
+            if event == 'auto_baseline_saved':
+                if self.mode == 'growth':
+                    self.refresh_growth_baselines()
+                    if self.baseline_info is None and self.growth_baselines and not self.job:
+                        self.auto_compare_growth()
+                continue
             if event == 'scan_stage':
                 root, message, selected = value
                 if selected:
@@ -860,6 +871,7 @@ class App:
                 self.count, self.total, self.skipped, stopped, scope, methods = value
                 self.dupe_summary, self.dupe_issues = None, []
                 self.baseline_info = self.plan_info = None
+                self.growth_selected_path = None
                 self.scan_date, self.partial = time.time_ns(), stopped
                 label = t('status.scan_stopped') if stopped else t('status.scan_done')
                 elapsed = time.monotonic() - self.scan_started
@@ -867,6 +879,10 @@ class App:
                 self.status.set(t('status.scan_summary', label=label, elapsed=elapsed, skipped=self.skipped, modes=modes))
                 self.scan_scope = scope
                 self.remember_scan()
+                if not self.partial:
+                    self.schedule_auto_baseline(self.database, self.scan_date)
+                    if self.mode == 'growth':
+                        self.root.after(80, self.auto_compare_growth)
             else:
                 remove_database(self.pending_database)
                 self.folder = None
@@ -970,6 +986,8 @@ class App:
         state = t('status.partial_tag') if self.partial else ''
         self.status.set(t('status.restored_scan', when=when, state=state, scope=self.scan_scope))
         self.update_cards()
+        if not self.partial and self.scan_date:
+            self.schedule_auto_baseline(self.database, self.scan_date)
 
     def restore_models(self):
         try:
@@ -1093,8 +1111,17 @@ class App:
         if mode == 'overview':
             self.chart.pack(fill='x', pady=(0, 8), before=self.table_frame)
         if mode == 'growth':
-            button(self.criteria, t('btn.save_baseline'), self.save_baseline).pack(side='left', padx=(0, 5))
-            button(self.criteria, t('btn.load_baseline'), self.load_baseline, True).pack(side='left')
+            ttk.Label(self.criteria, text=t('label.baseline')).pack(side='left', padx=(0, 4))
+            self.growth_combo = ttk.Combobox(self.criteria, textvariable=self.growth_choice, state='readonly', width=26)
+            self.growth_combo.pack(side='left', padx=(0, 6))
+            self.growth_combo.bind('<<ComboboxSelected>>', lambda _: self.select_growth_baseline())
+            button(self.criteria, t('btn.export_baseline'), self.save_baseline).pack(side='left', padx=(0, 4))
+            button(self.criteria, t('btn.import_baseline'), self.load_baseline).pack(side='left')
+            self.refresh_growth_baselines()
+            if self.db is not None and not self.partial and self.baseline_info is None and self.growth_baselines and not self.job:
+                self.root.after(60, self.auto_compare_growth)
+        else:
+            self.growth_combo = None
         if mode == 'plan':
             ttk.Combobox(self.criteria, textvariable=self.plan_volume, width=5, state='readonly',
                          values=[path for path, _ in self.drive_list]).pack(side='left')
@@ -1601,6 +1628,13 @@ class App:
                 empty = t('empty.dupes')
             elif self.mode == 'models' and self.model_summary is None:
                 empty = t('empty.models')
+            elif self.mode == 'growth' and self.db is not None:
+                if self.partial:
+                    empty = t('empty.growth_partial')
+                elif not self.growth_baselines and self.baseline_info is None:
+                    empty = t('empty.growth_first')
+                elif self.baseline_info is not None:
+                    empty = t('empty.growth_same')
             self.empty_text = empty
         self.describe_selection()
 
@@ -2006,15 +2040,80 @@ class App:
 
         self.launch('save', t('status.saving_baseline'), task)
 
-    def load_baseline(self):
-        if self.job or self.db is None:
+    def schedule_auto_baseline(self, db_path, scan_date):
+        if not db_path or not scan_date:
+            return
+        db_copy = Path(db_path)
+
+        def work():
+            with self.baseline_lock:
+                try:
+                    saved = engine.auto_save_baseline(db_copy, self.index_directory, scan_date)
+                except (OSError, sqlite3.Error, engine.Cancelled):
+                    return
+            if saved is not None:
+                self.events.put(('auto_baseline_saved', str(saved)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def current_scan_roots(self):
+        if self.db is None:
+            return []
+        try:
+            return engine.scan_roots(self.db)
+        except sqlite3.Error:
+            return []
+
+    @staticmethod
+    def growth_baseline_label(captured_ns, is_latest):
+        when = datetime.fromtimestamp(captured_ns / 1e9).strftime('%Y-%m-%d %H:%M')
+        return when + (t('growth.latest_tag') if is_latest else '')
+
+    def refresh_growth_baselines(self):
+        roots = self.current_scan_roots()
+        self.growth_baselines = engine.list_baselines(self.index_directory, roots, exclude_date=self.scan_date)
+        if self.growth_combo is None:
+            return
+        if not self.growth_baselines:
+            self.growth_combo['values'] = [t('growth.no_baselines')]
+            self.growth_choice.set(t('growth.no_baselines'))
+            self.growth_combo.state(['disabled'])
+            return
+        self.growth_combo.state(['!disabled'])
+        labels = [self.growth_baseline_label(ts, idx == 0) for idx, (ts, _) in enumerate(self.growth_baselines)]
+        self.growth_combo['values'] = labels
+        selected_idx = 0
+        if self.growth_selected_path is not None:
+            for idx, (_, path) in enumerate(self.growth_baselines):
+                if path == self.growth_selected_path:
+                    selected_idx = idx
+                    break
+        self.growth_choice.set(labels[selected_idx])
+
+    def select_growth_baseline(self):
+        if not self.growth_baselines or self.job or self.db is None:
+            return
+        chosen_label = self.growth_choice.get()
+        for idx, (ts, path) in enumerate(self.growth_baselines):
+            if self.growth_baseline_label(ts, idx == 0) == chosen_label:
+                self.compare_baseline_file(path)
+                return
+
+    def auto_compare_growth(self):
+        if (self.mode != 'growth' or self.job or self.db is None or self.partial
+                or self.baseline_info is not None):
+            return
+        self.refresh_growth_baselines()
+        if self.growth_baselines:
+            self.compare_baseline_file(self.growth_baselines[0][1])
+
+    def compare_baseline_file(self, source):
+        if self.job or self.db is None or not source:
             return
         if self.partial:
             messagebox.showinfo(t('dialog.scan_incomplete_title'), t('dialog.scan_incomplete_load'), parent=self.root)
             return
-        source = filedialog.askopenfilename(parent=self.root, filetypes=[(t('dialog.baseline_filetype'), '*.diskscan')])
-        if not source:
-            return
+        self.growth_selected_path = Path(source)
 
         def task():
             connection = engine.connect(self.database)
@@ -2024,6 +2123,17 @@ class App:
                 connection.close()
 
         self.launch('growth', t('status.loading_baseline'), task)
+
+    def load_baseline(self):
+        if self.job or self.db is None:
+            return
+        if self.partial:
+            messagebox.showinfo(t('dialog.scan_incomplete_title'), t('dialog.scan_incomplete_load'), parent=self.root)
+            return
+        source = filedialog.askopenfilename(parent=self.root, filetypes=[(t('dialog.baseline_filetype'), '*.diskscan')])
+        if not source:
+            return
+        self.compare_baseline_file(source)
 
     def make_plan(self):
         if self.job or self.db is None:

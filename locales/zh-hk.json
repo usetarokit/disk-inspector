@@ -756,5 +756,13 @@
   "chart.legend_other": "系統／未掃描",
   "chart.legend_free": "剩餘空間",
   "chart.tooltip_folder": "{name}\n大小：{size}（佔此層 {pct:.1f}%） · {count:,} 個檔案",
-  "chart.tooltip_drive": "{name}\n總容量：{total} · 已用：{used}（{pct:.1f}%） · 剩餘：{free}\n已掃描：{scanned} · {count:,} 個檔案"
+  "chart.tooltip_drive": "{name}\n總容量：{total} · 已用：{used}（{pct:.1f}%） · 剩餘：{free}\n已掃描：{scanned} · {count:,} 個檔案",
+  "label.baseline": "比對基準",
+  "btn.export_baseline": "另存…",
+  "btn.import_baseline": "載入外部…",
+  "growth.latest_tag": "（上次掃描）",
+  "growth.no_baselines": "暫無歷史基準",
+  "empty.growth_first": "本次掃描已自動存為基準，下次掃描完成後會自動顯示空間變化。",
+  "empty.growth_partial": "目前為部分掃描結果，完成完整掃描後將自動比對空間變化。",
+  "empty.growth_same": "與所選基準相比，沒有新出現、變大或變小的檔案。"
 }

@@ -756,5 +756,13 @@
   "chart.legend_other": "System / Unscanned",
   "chart.legend_free": "Free space",
   "chart.tooltip_folder": "{name}\nSize: {size} ({pct:.1f}% of this level) · {count:,} files",
-  "chart.tooltip_drive": "{name}\nTotal: {total} · Used: {used} ({pct:.1f}%) · Free: {free}\nScanned: {scanned} · {count:,} files"
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Used: {used} ({pct:.1f}%) · Free: {free}\nScanned: {scanned} · {count:,} files",
+  "label.baseline": "Baseline",
+  "btn.export_baseline": "Export…",
+  "btn.import_baseline": "Load File…",
+  "growth.latest_tag": " (Previous)",
+  "growth.no_baselines": "No prior baselines",
+  "empty.growth_first": "This scan has been saved automatically as a baseline. Space changes will appear automatically after your next scan.",
+  "empty.growth_partial": "This is a partial scan. Run a complete scan to compare space changes automatically.",
+  "empty.growth_same": "No new, grown, or shrunk files compared to the selected baseline."
 }

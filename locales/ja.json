@@ -756,5 +756,13 @@
   "chart.legend_other": "システム／未スキャン",
   "chart.legend_free": "空き容量",
   "chart.tooltip_folder": "{name}\nサイズ：{size}（この階層の {pct:.1f}%） · {count:,} ファイル",
-  "chart.tooltip_drive": "{name}\n総容量：{total} · 使用：{used}（{pct:.1f}%） · 空き：{free}\nスキャン済み：{scanned} · {count:,} ファイル"
+  "chart.tooltip_drive": "{name}\n総容量：{total} · 使用：{used}（{pct:.1f}%） · 空き：{free}\nスキャン済み：{scanned} · {count:,} ファイル",
+  "label.baseline": "比較基準",
+  "btn.export_baseline": "保存…",
+  "btn.import_baseline": "外部読込…",
+  "growth.latest_tag": "（前回）",
+  "growth.no_baselines": "履歴基準なし",
+  "empty.growth_first": "今回のスキャンを自動で基準として保存しました。次回のスキャン完了後に空間の変化が自動表示されます。",
+  "empty.growth_partial": "部分的なスキャン結果です。完全なスキャンを行うと空間の変化が自動で比較されます。",
+  "empty.growth_same": "選択した基準と比べて、新規・増加・減少したファイルはありません。"
 }

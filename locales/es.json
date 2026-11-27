@@ -756,5 +756,13 @@
   "chart.legend_other": "Sistema / Sin escanear",
   "chart.legend_free": "Espacio libre",
   "chart.tooltip_folder": "{name}\nTamaño: {size} ({pct:.1f}% de este nivel) · {count:,} archivos",
-  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Libre: {free}\nEscaneado: {scanned} · {count:,} archivos"
+  "chart.tooltip_drive": "{name}\nTotal: {total} · Usado: {used} ({pct:.1f}%) · Libre: {free}\nEscaneado: {scanned} · {count:,} archivos",
+  "label.baseline": "Referencia",
+  "btn.export_baseline": "Exportar…",
+  "btn.import_baseline": "Cargar archivo…",
+  "growth.latest_tag": " (Anterior)",
+  "growth.no_baselines": "Sin referencias previas",
+  "empty.growth_first": "Este escaneo se guardó automáticamente como referencia. Los cambios aparecerán automáticamente tras el próximo escaneo.",
+  "empty.growth_partial": "Este es un escaneo parcial. Ejecuta un escaneo completo para comparar cambios automáticamente.",
+  "empty.growth_same": "No hay archivos nuevos, más grandes ni más pequeños respecto a la referencia seleccionada."
 }

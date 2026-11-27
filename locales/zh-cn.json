@@ -756,5 +756,13 @@
   "chart.legend_other": "系统／未扫描",
   "chart.legend_free": "剩余空间",
   "chart.tooltip_folder": "{name}\n大小：{size}（占当前层 {pct:.1f}%） · {count:,} 个文件",
-  "chart.tooltip_drive": "{name}\n总容量：{total} · 已用：{used}（{pct:.1f}%） · 剩余：{free}\n已扫描：{scanned} · {count:,} 个文件"
+  "chart.tooltip_drive": "{name}\n总容量：{total} · 已用：{used}（{pct:.1f}%） · 剩余：{free}\n已扫描：{scanned} · {count:,} 个文件",
+  "label.baseline": "对比基准",
+  "btn.export_baseline": "另存…",
+  "btn.import_baseline": "加载外部…",
+  "growth.latest_tag": "（上次扫描）",
+  "growth.no_baselines": "暂无历史基准",
+  "empty.growth_first": "本次扫描已自动存为基准，下次扫描完成后将自动显示空间变化。",
+  "empty.growth_partial": "当前为部分扫描结果，完成完整扫描后将自动对比空间变化。",
+  "empty.growth_same": "与所选基准相比，没有新出现、变大或变小的文件。"
 }
