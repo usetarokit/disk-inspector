@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -239,7 +240,7 @@ def show_splash(root):
     return splash
 
 
-def launch_with_splash(root, index_directory):
+def launch_with_splash(root, index_directory, start_page='quick', start_scope=None):
     root.withdraw()
     splash = show_splash(root)
     started = time.monotonic()
@@ -250,7 +251,7 @@ def launch_with_splash(root, index_directory):
 
     def initialize():
         try:
-            App(root, index_directory)
+            App(root, index_directory, start_page=start_page, start_scope=start_scope)
         except Exception as error:
             splash.destroy()
             messagebox.showerror(t('app.startup_failed'), str(error), parent=root)
@@ -311,15 +312,15 @@ class AboutPage:
                  justify='left', wraplength=unit(820)).pack(fill='x', pady=(unit(16), 0))
         links = tk.Frame(card, bg=PANEL)
         links.pack(fill='x', pady=(unit(8), 0))
-        button(links, t('about.website'), lambda: app.shell(TAROKIT_URL), True).pack(side='left')
+        button(links, t('about.website'), lambda: app.open_url(TAROKIT_URL), True).pack(side='left')
         self.kofi_badge = logo(app.root, 'kofi-button.png', 145)
         ttk.Button(links, image=self.kofi_badge, text=t('about.kofi'), compound='image',
-                   cursor='hand2', command=lambda: app.shell(KOFI_URL)).pack(side='left', padx=unit(8))
+                   cursor='hand2', command=lambda: app.open_url(KOFI_URL)).pack(side='left', padx=unit(8))
         button(links, t('about.open_data_dir'), lambda: app.shell(str(DATA_DIR))).pack(side='left')
 
 
 class App:
-    def __init__(self, root, index_directory):
+    def __init__(self, root, index_directory, *, start_page='quick', start_scope=None):
         self.root = root
         self.index_directory = Path(index_directory)
         self.database = None
@@ -388,6 +389,8 @@ class App:
         self.chart_data = []
         self.chart_paths = {}
         self.chart_tooltips = {}
+        self.chart_tile_colors = {}
+        self.chart_special_actions = {}
         self.chart_hover_tag = None
         self.chart_tooltip_win = None
         self.update_info = None
@@ -410,7 +413,10 @@ class App:
         self.build()
         self.restore_scan()
         self.restore_models()
-        self.show('quick')
+        if start_scope and start_scope in [path for path, _ in self.drive_list]:
+            self.scope.set(start_scope)
+        target_page = start_page if start_page in (PAGE_KEYS | set(modes())) else 'quick'
+        self.show(target_page)
         self.root.after(80, self.poll)
         self.root.after(4000, self.auto_update_check)
 
@@ -577,6 +583,7 @@ class App:
         self.chart = tk.Canvas(main, height=unit(chart_height), bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         self.chart.bind('<Configure>', lambda _: self.draw_chart())
         self.chart.bind('<Button-1>', self.chart_click)
+        self.chart.bind('<Button-3>', self.chart_context_menu)
         self.chart.bind('<Motion>', self.chart_motion)
         self.chart.bind('<Leave>', self.chart_leave)
         self.viz_chart = charts.ChartCanvas(main, height=76)
@@ -738,6 +745,13 @@ class App:
         except OSError as error:
             messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
+    def open_url(self, url):
+        try:
+            if not webbrowser.open(url):
+                raise OSError(url)
+        except (OSError, webbrowser.Error) as error:
+            messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
+
     def about(self):
         self.show('about')
 
@@ -749,7 +763,12 @@ class App:
         if self.job or any(getattr(page, 'busy', False) for page in self.pages.values()):
             messagebox.showinfo(t('quick.busy_title'), t('quick.busy_msg'), parent=self.root)
             return
-        if cleaners.relaunch_as_admin(Path(__file__).with_name('app.py')):
+        target_page = self.active_page if self.active_page in PAGE_KEYS else self.mode
+        args = ['--page', target_page]
+        scope = self.scope.get()
+        if target_page not in PAGE_KEYS and scope in [path for path, _ in self.drive_list]:
+            args.extend(['--scope', scope])
+        if cleaners.relaunch_as_admin(Path(__file__).with_name('app.py'), args):
             self.close()
 
     def update_mft_status(self):
@@ -800,7 +819,7 @@ class App:
             self.render_update_banner()
         if manual and messagebox.askyesno(
                 t('update.title'), t('update.available_prompt', latest=result['latest'], current=VERSION), parent=self.root):
-            self.shell(result['url'])
+            self.open_url(result['url'])
 
     def dismiss_update(self, skip_version=False):
         if skip_version and self.update_info:
@@ -826,7 +845,7 @@ class App:
                           activebackground=PALE, command=self.dismiss_update)
         close.pack(side='right')
         button(bar, t('update.skip'), lambda: self.dismiss_update(skip_version=True)).pack(side='right', padx=(unit(6), unit(4)))
-        button(bar, t('update.download'), lambda: self.shell(info['url']), True).pack(side='right')
+        button(bar, t('update.download'), lambda: self.open_url(info['url']), True).pack(side='right')
         text = tk.Frame(bar, bg=PALE)
         text.pack(side='left', fill='x', expand=True)
         tk.Label(text, text=t('update.banner', latest=info['latest'], current=VERSION), bg=PALE, fg=INK,
@@ -1661,7 +1680,7 @@ class App:
             try:
                 rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, self.page * PAGE)).fetchall()
                 if self.mode == 'overview':
-                    chart_data = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 12', (self.folder,)).fetchall()
+                    chart_data = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 24', (self.folder,)).fetchall()
             except sqlite3.OperationalError as error:
                 if not live or error.sqlite_errorcode not in (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                     raise
@@ -1715,7 +1734,7 @@ class App:
             self.view_connection = connection
             try:
                 rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, page * PAGE)).fetchall()
-                chart = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 12',
+                chart = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 24',
                                            (folder,)).fetchall() if mode == 'overview' else []
                 self.events.put(('view', (token, columns, rows, chart, preserve_scroll)))
                 if cached is None and (rows or page):
@@ -2200,6 +2219,8 @@ class App:
         self.chart.delete('all')
         self.chart_paths.clear()
         self.chart_tooltips.clear()
+        self.chart_tile_colors.clear()
+        self.chart_special_actions.clear()
         self.chart_hover_tag = None
         self.hide_chart_tooltip()
 
@@ -2229,24 +2250,55 @@ class App:
         if not self.chart_data:
             return
         width = canvas_w - unit(12)
-        height = self.chart.winfo_height() - unit(36)
+        height = target_h - unit(36)
         if width < unit(60) or height < unit(18):
             return
         rows = sorted((row for row in self.chart_data if row['size'] > 0), key=lambda row: row['size'], reverse=True)
+        if not rows:
+            return
+        shown_sum = sum(row['size'] for row in rows)
         # Same denominator as the table's share column, so tile and row percentages agree.
-        level_total = max(self.chart_parent_total, sum(row['size'] for row in rows)) or 1
-        rects = charts.squarify([row['size'] for row in rows], unit(6), unit(30), width, height)
-        for index, (row, (x, y, w, h)) in enumerate(zip(rows, rects)):
+        level_total = max(self.chart_parent_total, shown_sum) or 1
+        tiles = [
+            {
+                'path': row['path'],
+                'size': row['size'],
+                'count': row['count'],
+                'label': Path(row['path']).name or row['path'],
+                'color': charts.PALETTE[idx % len(charts.PALETTE)],
+                'special': None,
+            }
+            for idx, row in enumerate(rows)
+        ]
+        remainder = max(0, level_total - shown_sum)
+        if self.folder is not None and remainder > 0 and remainder / level_total >= 0.01:
+            tiles.append({
+                'path': None,
+                'size': remainder,
+                'count': 0,
+                'label': t('chart.direct_and_other'),
+                'color': '#8d8299',
+                'special': ('direct_files', self.folder),
+            })
+            tiles.sort(key=lambda item: item['size'], reverse=True)
+        rects = charts.squarify([item['size'] for item in tiles], unit(6), unit(30), width, height)
+        for index, (item, (x, y, w, h)) in enumerate(zip(tiles, rects)):
             if w <= 0 or h <= 0:
                 continue
             tag = f'tile{index}'
-            pct = row['size'] / level_total * 100
-            label = Path(row['path']).name or row['path']
-            self.chart_paths[tag] = row['path']
-            self.chart_tooltips[tag] = t('chart.tooltip_folder', name=label, size=pretty(row['size']),
-                                         pct=pct, count=row['count'])
-            charts.paint_tile(self.chart, x, y, x + w, y + h, color=charts.PALETTE[index % len(charts.PALETTE)],
-                              title=label, subtitle=f'{pretty(row["size"])} · {pct:.1f}%', tag=tag, font=font,
+            pct = item['size'] / level_total * 100
+            label = item['label']
+            if item['special'] is not None:
+                self.chart_special_actions[tag] = item['special']
+                self.chart_paths[tag] = None
+                self.chart_tooltips[tag] = f"{label}\n{pretty(item['size'])} ({pct:.1f}%)"
+            else:
+                self.chart_paths[tag] = item['path']
+                self.chart_tooltips[tag] = t('chart.tooltip_folder', name=label, size=pretty(item['size']),
+                                             pct=pct, count=item['count'])
+            self.chart_tile_colors[tag] = item['color']
+            charts.paint_tile(self.chart, x, y, x + w, y + h, color=item['color'],
+                              title=label, subtitle=f'{pretty(item["size"])} · {pct:.1f}%', tag=tag, font=font,
                               scale=unit)
 
     def draw_drive_chart(self, font, unit):
@@ -2348,39 +2400,45 @@ class App:
 
     def chart_tag_at_cursor(self):
         for tag in self.chart.gettags('current'):
-            if tag in self.chart_paths:
+            if tag in self.chart_paths or tag in self.chart_special_actions:
                 return tag
         return None
+
+    def _set_chart_hover(self, tag, hovered):
+        if tag == 'chart_toggle':
+            fill = '#dfd3ee' if hovered else PALE
+            self.chart.itemconfigure('chart_toggle_box', fill=fill, outline=fill)
+            return
+        if tag.startswith('drive'):
+            self.chart.itemconfigure(f'{tag}_bg', fill='#f4eff9' if hovered else PANEL)
+            return
+        if hovered:
+            self.chart.itemconfigure(f'{tag}_box', outline='#30263b', width=2)
+            self.chart.tag_raise(f'{tag}_box')
+            self.chart.tag_raise(tag)
+        else:
+            self.chart.itemconfigure(f'{tag}_box', outline=self.chart_tile_colors.get(tag, ''), width=1)
 
     def chart_motion(self, event):
         tag = self.chart_tag_at_cursor()
         if tag != self.chart_hover_tag:
             if self.chart_hover_tag is not None:
-                if self.chart_hover_tag.startswith('drive'):
-                    self.chart.itemconfigure(f'{self.chart_hover_tag}_bg', fill=PANEL)
-                else:
-                    self.chart.itemconfigure(f'{self.chart_hover_tag}_box', outline='white', width=1)
+                self._set_chart_hover(self.chart_hover_tag, False)
             self.chart_hover_tag = tag
             if tag is not None:
                 self.chart.configure(cursor='hand2')
-                if tag.startswith('drive'):
-                    self.chart.itemconfigure(f'{tag}_bg', fill='#f4eff9')
-                else:
-                    self.chart.itemconfigure(f'{tag}_box', outline='#30263b', width=2)
-                    self.chart.tag_raise(f'{tag}_box')
-                    self.chart.tag_raise(tag)
+                self._set_chart_hover(tag, True)
             else:
                 self.chart.configure(cursor='')
                 self.hide_chart_tooltip()
         if tag and tag in self.chart_tooltips:
-            self.show_chart_tooltip(event.x_root + 14, event.y_root + 16, self.chart_tooltips[tag])
+            self.show_chart_tooltip(event.x_root, event.y_root, self.chart_tooltips[tag])
+        else:
+            self.hide_chart_tooltip()
 
     def chart_leave(self, _):
         if self.chart_hover_tag is not None:
-            if self.chart_hover_tag.startswith('drive'):
-                self.chart.itemconfigure(f'{self.chart_hover_tag}_bg', fill=PANEL)
-            else:
-                self.chart.itemconfigure(f'{self.chart_hover_tag}_box', outline='white', width=1)
+            self._set_chart_hover(self.chart_hover_tag, False)
             self.chart_hover_tag = None
         self.chart.configure(cursor='')
         self.hide_chart_tooltip()
@@ -2397,7 +2455,7 @@ class App:
             self.chart_tooltip_win = tip
         else:
             self.chart_tooltip_win._label.configure(text=text)
-        self.chart_tooltip_win.geometry(f'+{x}+{y}')
+        charts.clamp_tooltip(self.chart_tooltip_win, x, y)
 
     def hide_chart_tooltip(self):
         if self.chart_tooltip_win is not None:
@@ -2414,11 +2472,37 @@ class App:
             self.hide_chart_tooltip()
             self.draw_chart()
             return
-        if tag in self.chart_paths:
+        if tag in self.chart_special_actions:
+            kind, target_folder = self.chart_special_actions[tag]
+            if kind == 'direct_files':
+                self.hide_chart_tooltip()
+                self.show('all', folder=target_folder)
+                return
+        path = self.chart_paths.get(tag)
+        if path is not None:
             self.hide_chart_tooltip()
-            self.folder = self.chart_paths[tag]
+            self.folder = path
             self.show('overview')
             return
+
+    def chart_context_menu(self, event):
+        tag = self.chart_tag_at_cursor()
+        if tag in self.chart_special_actions:
+            kind, path = self.chart_special_actions[tag]
+            if kind != 'direct_files':
+                return
+        else:
+            path = self.chart_paths.get(tag)
+        if not path:
+            return
+        self.hide_chart_tooltip()
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=t('btn.open_explorer'), command=lambda p=path: windows.reveal(p, directory=True))
+        menu.add_command(label=t('btn.view_folder_files'), command=lambda p=path: self.show('all', folder=p))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
     def selection(self):
         return [self.rows[iid] for iid in self.table.selection() if iid in self.rows]
@@ -2964,15 +3048,32 @@ def clean_index_directory(directory):
                 pass
 
 
+def _parse_startup_args(argv):
+    start_page, start_scope = 'quick', None
+    idx = 0
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == '--page' and idx + 1 < len(argv):
+            start_page = argv[idx + 1]
+            idx += 2
+        elif arg == '--scope' and idx + 1 < len(argv):
+            start_scope = argv[idx + 1]
+            idx += 2
+        else:
+            idx += 1
+    return start_page, start_scope
+
+
 def main():
     if sys.platform != 'win32':
         raise SystemExit(t('app.win_only'))
+    start_page, start_scope = _parse_startup_args(sys.argv[1:])
     windows.enable_dpi_awareness()
     root = tk.Tk()
     root.tk.call('tk', 'scaling', windows.system_dpi() / 72)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     clean_index_directory(DATA_DIR)
-    launch_with_splash(root, DATA_DIR)
+    launch_with_splash(root, DATA_DIR, start_page=start_page, start_scope=start_scope)
     root.mainloop()
 
 

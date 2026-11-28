@@ -94,7 +94,7 @@ Disk inspection runs 100% locally: scanning, duplicate detection and cleanup adv
 
 **Game names.** The Games page translates common titles with data bundled in the app. **Look Up Names Online** contacts the Steam store only after you press it and confirm. It sends Steam app IDs, or the game name for non-Steam games.
 
-**Update check.** Once a day the app asks `tarokit.com` whether a newer version exists and shows a banner if one does. The request carries only the app version, the interface language and a random install ID created on your PC; the server stores a salted hash of that ID to count anonymous daily users. No file names, paths or personal data are sent. Turn off **Check for updates automatically** in About to stop it; a manual check then sends no install ID.
+**Update check.** Once a day the app reads the static `release.json` manifest on `tarokit.com` to check whether a newer version exists and shows a banner if one does. No installation ID, telemetry, file names, paths, or personal data are sent. Turn off **Check for updates automatically** in About to disable update checks completely.
 
 ### Support
 
@@ -193,7 +193,7 @@ py -3.12 check_i18n.py
 
 **遊戲名稱。** 遊戲空間頁以程式內建資料翻譯常見遊戲名稱。只有按下「線上查詢名稱」並確認後才會連上 Steam 商店，送出 Steam 遊戲編號；非 Steam 遊戲則送出遊戲名稱。
 
-**更新檢查。** 程式每天最多一次向 `tarokit.com` 查詢是否有新版本，有的話在視窗上方顯示提示。請求只包含版本號、介面語言，以及在這台電腦隨機產生的安裝代碼；伺服器只保存代碼加鹽後的雜湊，用來統計匿名每日使用人數，不會傳送檔名、路徑或個人資料。在「關於」取消「自動檢查更新」即可完全停止；手動檢查時不會附上安裝代碼。
+**更新檢查。** 程式每天最多一次讀取 `tarokit.com` 上的靜態 `release.json` 清單來確認是否有新版本，有的話在視窗上方顯示提示。不會傳送安裝代碼、遙測資料、檔名、路徑或個人資料。在「關於」取消「自動檢查更新」即可完全停用。
 
 發行檔內附 Python 執行環境授權，位置為 `_internal/licenses/python/LICENSE.txt`。
 

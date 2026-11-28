@@ -44,7 +44,7 @@
   "games.treemap_other": "Mais {count} jogos",
   "update.auto_check": "Verificar atualizações automaticamente (no máximo uma vez por dia)",
   "update.check_now": "Verificar atualizações",
-  "update.privacy_note": "A verificação de atualizações envia apenas a versão do app, o idioma da interface e um ID de instalação aleatório criado neste PC, usado para contar usuários anônimos. Nenhum arquivo, caminho ou dado pessoal é enviado. Desative a verificação automática para interromper tudo.",
+  "update.privacy_note": "A verificação de atualizações lê apenas o release.json estático em tarokit.com; nenhum ID de instalação, telemetria, nome de arquivo ou dado pessoal é enviado. Desative para interromper tudo.",
   "update.title": "Verificar atualizações",
   "update.failed": "Não foi possível conectar a tarokit.com. Tente novamente mais tarde.",
   "update.up_to_date": "Você já tem a versão mais recente ({version}).",
@@ -203,7 +203,7 @@
   "page.counting": "Página {page} · Contando…",
   "page.simple": "Página {page}",
   "page.full": "Página {page} / {pages:,} · {total:,} itens",
-  "chart.title": "Top 12 Pastas · Clique em um bloco para abrir",
+  "chart.title": "Uso por pasta · Clique para abrir, botão direito para menu",
   "empty.no_scan": "Os resultados aparecerão aqui após iniciar uma verificação.",
   "empty.no_match": "Nenhum item corresponde ao filtro atual.",
   "empty.scanning": "Verificando… ainda não há itens correspondentes para esta visualização.",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "Independentes (NTE / WuWa)",
   "games.guide.body_standalone": "[Jogos independentes / launchers oficiais (Neverness To Everness, Wuthering Waves, miHoYo independente etc.)]\n\nPassos gerais:\n1. Feche o jogo e o launcher completamente.\n2. Mova ou copie a pasta principal do jogo para D:.\n3. Abra o launcher oficial > Configurações (engrenagem) > Localizar jogo / Caminho do jogo e aponte para D:.\n\nAlternativa sem opção de caminho:\n• No Prompt de Comando como Administrador, `mklink /J` cria uma junção NTFS do caminho antigo para D:.\n\nPara desinstalar:\n• Use sempre o desinstalador do launcher ou Aplicativos instalados do Windows.",
   "games.guide.tab_compress": "Comprimir NTFS (CompactGUI)",
-  "games.guide.body_compress": "[Economize 30%–60% sem mover arquivos: compressão transparente NTFS]\n\nPara jogos Unreal/Unity não compactados, a compressão NTFS do Windows (LZX / XPRESS8K) reduz o tamanho sem afetar o desempenho ou atualizações:\n\n• Ferramenta GUI recomendada: CompactGUI (open-source no GitHub).\n• Comandos nativos (Terminal como Administrador):\n  Comprimir:   compact /c /s:\"D:\\Games\\Jogo\" /exe:lzx\n  Ver economia: compact /s:\"D:\\Games\\Jogo\"\n  Descomprimir: compact /u /s:\"D:\\Games\\Jogo\"\n\nNota: Jogos já criptografados ou focados em vídeo comprimem menos; o processo é reversível sem perdas."
+  "games.guide.body_compress": "[Economize 30%–60% sem mover arquivos: compressão transparente NTFS]\n\nPara jogos Unreal/Unity não compactados, a compressão NTFS do Windows (LZX / XPRESS8K) reduz o tamanho sem afetar o desempenho ou atualizações:\n\n• Ferramenta GUI recomendada: CompactGUI (open-source no GitHub).\n• Comandos nativos (Terminal como Administrador):\n  Comprimir:   compact /c /s:\"D:\\Games\\Jogo\" /exe:lzx\n  Ver economia: compact /s:\"D:\\Games\\Jogo\"\n  Descomprimir: compact /u /s:\"D:\\Games\\Jogo\"\n\nNota: Jogos já criptografados ou focados em vídeo comprimem menos; o processo é reversível sem perdas.",
+  "chart.direct_and_other": "Arquivos diretos e outras pastas"
 }

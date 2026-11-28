@@ -44,7 +44,7 @@
   "games.treemap_other": "其他 {count} 款",
   "update.auto_check": "自动检查更新（每天最多一次）",
   "update.check_now": "立即检查更新",
-  "update.privacy_note": "检查更新时只会发送版本号、界面语言和本机随机生成的安装代码，用于统计匿名使用人数；不会发送文件、路径或个人信息。关闭自动检查即可完全停止。",
+  "update.privacy_note": "检查更新只会读取 tarokit.com 上的静态 release.json 版本清单；不发送安装代码、遥测、文件名或个人信息。关闭自动检查即可完全停用。",
   "update.title": "检查更新",
   "update.failed": "暂时无法连接 tarokit.com，请稍后再试。",
   "update.up_to_date": "当前已是最新版本（{version}）。",
@@ -203,7 +203,7 @@
   "page.counting": "第 {page} 页 · 统计条数中…",
   "page.simple": "第 {page} 页",
   "page.full": "{page} / {pages:,} 页 · 共 {total:,} 条",
-  "chart.title": "文件夹占用前 12 名 · 点击矩形进入",
+  "chart.title": "文件夹空间占比 · 点击进入、右键菜单",
   "empty.no_scan": "开始扫描后，结果将显示在这里。",
   "empty.no_match": "当前没有符合条件的项目。",
   "empty.scanning": "扫描中，当前还没有符合此视图的项目。",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "独立安装（异环／鸣潮等）",
   "games.guide.body_standalone": "【独立安装／官方启动器游戏（异环、独立版鸣潮、独立版米哈游等）】\n\n通用迁移步骤：\n1. 先关闭游戏与启动器。\n2. 把游戏本体文件夹（例如 Neverness To Everness\\Client 或 Wuthering Waves Game）移动／复制到 D 盘。\n3. 打开该游戏的官方启动器 → 右上角或开始按钮旁的“设置（齿轮）”→ 查找“游戏路径／定位游戏／Locate Game”。\n4. 重新选择 D 盘的游戏文件夹，让启动器校验文件完整性。\n\n进阶备用技巧（找不到定位按钮时）：\n• 若新旧路径暂时无法改设置，Windows NTFS 可用管理员命令行 mklink /J 创建目录联接（Junction），把实际文件放在 D 盘、原路径保留兼容映射。\n\n如果不玩要删除：\n• 优先在启动器内“卸载”或到 Windows“已安装的应用”移除，避免残留注册表项和快捷方式。",
   "games.guide.tab_compress": "免迁移瘦身（CompactGUI）",
-  "games.guide.body_compress": "【不动游戏结构也能省 30%～60% 空间：Windows NTFS 透明压缩】\n\n如果硬盘空间吃紧、不想迁移，且游戏资源未高度加密压缩（如 Unreal / Unity 游戏），Windows 内置透明文件系统压缩（LZX / XPRESS8K）可在不影响游玩与更新的前提下缩小体积：\n\n• 推荐开源可视化工具：CompactGUI（GitHub 开源，支持查询各款 Steam 游戏实测压缩率）。\n• Windows 原生命令（以管理员身份打开终端）：\n  压缩游戏文件夹：\n  compact /c /s:\"D:\\Games\\某游戏\" /exe:lzx\n  查看节省空间：\n  compact /s:\"D:\\Games\\某游戏\"\n  还原未压缩状态：\n  compact /u /s:\"D:\\Games\\某游戏\"\n\n注意：已高度加密或以视频为主的游戏压缩幅度较小；压缩可随时无损还原。"
+  "games.guide.body_compress": "【不动游戏结构也能省 30%～60% 空间：Windows NTFS 透明压缩】\n\n如果硬盘空间吃紧、不想迁移，且游戏资源未高度加密压缩（如 Unreal / Unity 游戏），Windows 内置透明文件系统压缩（LZX / XPRESS8K）可在不影响游玩与更新的前提下缩小体积：\n\n• 推荐开源可视化工具：CompactGUI（GitHub 开源，支持查询各款 Steam 游戏实测压缩率）。\n• Windows 原生命令（以管理员身份打开终端）：\n  压缩游戏文件夹：\n  compact /c /s:\"D:\\Games\\某游戏\" /exe:lzx\n  查看节省空间：\n  compact /s:\"D:\\Games\\某游戏\"\n  还原未压缩状态：\n  compact /u /s:\"D:\\Games\\某游戏\"\n\n注意：已高度加密或以视频为主的游戏压缩幅度较小；压缩可随时无损还原。",
+  "chart.direct_and_other": "本层文件与其他小项"
 }

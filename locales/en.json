@@ -44,7 +44,7 @@
   "games.treemap_other": "{count} more games",
   "update.auto_check": "Check for updates automatically (at most once a day)",
   "update.check_now": "Check for updates",
-  "update.privacy_note": "An update check sends only the app version, the interface language and a random install ID created on this PC, used to count anonymous users. No files, paths or personal data are sent. Turn off automatic checks to stop it entirely.",
+  "update.privacy_note": "Update checks only read the static release.json manifest on tarokit.com; no install ID, telemetry, file names, paths, or personal data are sent. Turn off automatic checks to stop completely.",
   "update.title": "Check for updates",
   "update.failed": "Could not reach tarokit.com. Please try again later.",
   "update.up_to_date": "You have the latest version ({version}).",
@@ -203,7 +203,7 @@
   "page.counting": "Page {page} · Counting…",
   "page.simple": "Page {page}",
   "page.full": "Page {page} / {pages:,} · {total:,} items",
-  "chart.title": "Top 12 Folders · Click a block to drill in",
+  "chart.title": "Folder Space Share · Click to drill in, right-click for menu",
   "empty.no_scan": "Results will appear here after you start a scan.",
   "empty.no_match": "No items match the current filter.",
   "empty.scanning": "Scanning… no matching items for this view yet.",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "Standalone (NTE / WuWa)",
   "games.guide.body_standalone": "[Standalone / Official Launcher Games (Neverness To Everness, Wuthering Waves, Standalone miHoYo, etc.)]\n\nGeneral steps:\n1. Close the game and its launcher completely.\n2. Move or copy the main game folder (e.g. Neverness To Everness\\Client or Wuthering Waves Game) to D:.\n3. Open the official launcher > Settings (gear icon) > Locate Game / Game Path.\n4. Point it to the moved folder on D: so it verifies files instead of redownloading.\n\nAdvanced fallback (if a launcher lacks Locate):\n• Use an elevated Command Prompt `mklink /J` NTFS junction from the old path to D: so files live on D: transparently.\n\nTo uninstall cleanly:\n• Always use the launcher's Uninstall option or Windows Installed Apps rather than deleting folders manually.",
   "games.guide.tab_compress": "NTFS Shrink (CompactGUI)",
-  "games.guide.body_compress": "[Save 30%–60% Without Moving Files: Windows NTFS Transparent Compression]\n\nFor uncompressed Unreal / Unity assets, Windows built-in NTFS compression (LZX / XPRESS8K) shrinks game folders transparently without affecting launches or updates:\n\n• Open-source GUI: CompactGUI (GitHub, includes a community compression ratio database).\n• Built-in Windows CLI (Admin Terminal):\n  Compress:   compact /c /s:\"D:\\Games\\MyGame\" /exe:lzx\n  Check ratio: compact /s:\"D:\\Games\\MyGame\"\n  Uncompress: compact /u /s:\"D:\\Games\\MyGame\"\n\nNote: Already-encrypted archives or video-heavy games shrink less; compression is always lossless and reversible."
+  "games.guide.body_compress": "[Save 30%–60% Without Moving Files: Windows NTFS Transparent Compression]\n\nFor uncompressed Unreal / Unity assets, Windows built-in NTFS compression (LZX / XPRESS8K) shrinks game folders transparently without affecting launches or updates:\n\n• Open-source GUI: CompactGUI (GitHub, includes a community compression ratio database).\n• Built-in Windows CLI (Admin Terminal):\n  Compress:   compact /c /s:\"D:\\Games\\MyGame\" /exe:lzx\n  Check ratio: compact /s:\"D:\\Games\\MyGame\"\n  Uncompress: compact /u /s:\"D:\\Games\\MyGame\"\n\nNote: Already-encrypted archives or video-heavy games shrink less; compression is always lossless and reversible.",
+  "chart.direct_and_other": "Direct files & smaller folders"
 }

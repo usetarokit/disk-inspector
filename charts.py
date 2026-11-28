@@ -173,6 +173,22 @@ def _clip_text(text, max_px, narrow_w, wide_w):
     return ''.join(out).rstrip() + '…'
 
 
+def clamp_tooltip(tip, x, y, offset_x=14, offset_y=16):
+    """Position tooltip near (x, y) while flipping away from right/bottom screen edges."""
+    tip.update_idletasks()
+    tw = tip.winfo_reqwidth()
+    th = tip.winfo_reqheight()
+    sw = tip.winfo_screenwidth()
+    sh = tip.winfo_screenheight()
+    tx = x + offset_x
+    ty = y + offset_y
+    if tx + tw > sw - 8:
+        tx = max(4, x - tw - offset_x)
+    if ty + th > sh - 8:
+        ty = max(4, y - th - offset_y)
+    tip.geometry(f'+{tx}+{ty}')
+
+
 class ChartCanvas(tk.Canvas):
     """Interactive, DPI-aware Tkinter Canvas supporting stacked, ranked bar, diverging, and gauge charts."""
 
@@ -242,7 +258,7 @@ class ChartCanvas(tk.Canvas):
             self._tooltip_win = tip
         else:
             self._tooltip_win._label.configure(text=text, font=(font, 8))
-        self._tooltip_win.geometry(f'+{x}+{y}')
+        clamp_tooltip(self._tooltip_win, x, y)
 
     def clear(self):
         self._spec = None
@@ -471,7 +487,7 @@ class ChartCanvas(tk.Canvas):
                 self.configure(cursor='')
                 self.hide_tooltip()
         if tag and tag in self._tooltips and self._tooltips[tag]:
-            self._show_tooltip(event.x_root + 14, event.y_root + 16, self._tooltips[tag])
+            self._show_tooltip(event.x_root, event.y_root, self._tooltips[tag])
         else:
             self.hide_tooltip()
 

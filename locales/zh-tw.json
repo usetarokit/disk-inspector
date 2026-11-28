@@ -44,7 +44,7 @@
   "games.treemap_other": "其他 {count} 款",
   "update.auto_check": "自動檢查更新（每天最多一次）",
   "update.check_now": "立即檢查更新",
-  "update.privacy_note": "檢查更新時只會傳送版本號、介面語言與本機隨機產生的安裝代碼，用來統計匿名使用人數；不會傳送檔案、路徑或個人資料。關閉自動檢查即可完全停止。",
+  "update.privacy_note": "檢查更新只會讀取 tarokit.com 上的靜態 release.json 版本清單；不傳送安裝代碼、遙測、檔名或個人資料。關閉自動檢查即可完全停用。",
   "update.title": "檢查更新",
   "update.failed": "目前無法連線到 tarokit.com，請稍後再試。",
   "update.up_to_date": "目前已是最新版本（{version}）。",
@@ -203,7 +203,7 @@
   "page.counting": "第 {page} 頁 · 計算筆數中…",
   "page.simple": "第 {page} 頁",
   "page.full": "{page} / {pages:,} 頁 · 共 {total:,} 筆",
-  "chart.title": "資料夾佔用前 12 名 · 點選矩形進入",
+  "chart.title": "資料夾空間占比 · 點擊進入、右鍵選單",
   "empty.no_scan": "開始掃描後，結果會顯示在這裡。",
   "empty.no_match": "目前沒有符合條件的項目。",
   "empty.scanning": "掃描中，目前還沒有符合這個檢視的項目。",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "獨立安裝（異環／鳴潮等）",
   "games.guide.body_standalone": "【獨立安裝／官方啟動器遊戲（異環、獨立版鳴潮、獨立版米哈遊等）】\n\n通用搬移步驟：\n1. 先關閉遊戲與啟動器。\n2. 把遊戲本體資料夾（例如 Neverness To Everness\\Client 或 Wuthering Waves Game）移動／複製到 D 槽。\n3. 打開該遊戲的官方啟動器 → 右上角或開始按鈕旁的「設定（齒輪）」→ 尋找「遊戲路徑／定位遊戲／Locate Game」。\n4. 重新選擇 D 槽的遊戲資料夾，讓啟動器驗證檔案完整性。\n\n進階備用技巧（找不到定位按鈕時）：\n• 若新舊路徑暫時無法改設定，Windows NTFS 可用管理員命令列 mklink /J 建目錄聯結（Junction），把實際檔案放在 D 槽、原路徑保留捷徑相容。\n\n若不玩要刪除：\n• 優先從啟動器內「解除安裝」或到 Windows「已安裝的應用程式」移除，才不會殘留登錄檔與捷徑。",
   "games.guide.tab_compress": "免搬移瘦身（CompactGUI）",
-  "games.guide.body_compress": "【不動遊戲結構也能省 30%～60% 容量：Windows NTFS 透明壓縮】\n\n如果你的硬碟空間吃緊、不想搬移或遊戲資源未加密壓縮（如 Unreal / Unity 遊戲），Windows 內建透明檔案系統壓縮（LZX / XPRESS8K）可以在完全不影響遊玩與更新的前提下縮小體積：\n\n• 推薦開源視覺化工具：CompactGUI（GitHub 開源，支援查詢各款 Steam 遊戲實測壓縮比）。\n• Windows 原生指令（以系統管理員開啟終端機）：\n  壓縮遊戲資料夾：\n  compact /c /s:\"D:\\Games\\某遊戲\" /exe:lzx\n  查看節省空間：\n  compact /s:\"D:\\Games\\某遊戲\"\n  還原未壓縮狀態：\n  compact /u /s:\"D:\\Games\\某遊戲\"\n\n注意：已高度加密或影片為主的遊戲壓縮幅度較小；壓縮本身可隨時無損還原。"
+  "games.guide.body_compress": "【不動遊戲結構也能省 30%～60% 容量：Windows NTFS 透明壓縮】\n\n如果你的硬碟空間吃緊、不想搬移或遊戲資源未加密壓縮（如 Unreal / Unity 遊戲），Windows 內建透明檔案系統壓縮（LZX / XPRESS8K）可以在完全不影響遊玩與更新的前提下縮小體積：\n\n• 推薦開源視覺化工具：CompactGUI（GitHub 開源，支援查詢各款 Steam 遊戲實測壓縮比）。\n• Windows 原生指令（以系統管理員開啟終端機）：\n  壓縮遊戲資料夾：\n  compact /c /s:\"D:\\Games\\某遊戲\" /exe:lzx\n  查看節省空間：\n  compact /s:\"D:\\Games\\某遊戲\"\n  還原未壓縮狀態：\n  compact /u /s:\"D:\\Games\\某遊戲\"\n\n注意：已高度加密或影片為主的遊戲壓縮幅度較小；壓縮本身可隨時無損還原。",
+  "chart.direct_and_other": "本層檔案與其他小項目"
 }

@@ -185,7 +185,9 @@ def display_name(game):
 def pending(games):
     """Games an online lookup could still help with in the current language."""
     lang = language()
-    return [game for game in games if not identify(game) and not bundled_id(game) and not fetched(game, lang)]
+    cached = _load().get(lang)
+    names = cached if isinstance(cached, dict) else {}
+    return [game for game in games if not identify(game) and not bundled_id(game) and _lookup_id(game) not in names]
 
 
 def _get(url, params):
@@ -244,8 +246,9 @@ def lookup(games, cancel, progress):
             _load().setdefault(lang, {})[_lookup_id(game)] = name
             found += 1
         else:
+            _load().setdefault(lang, {})[_lookup_id(game)] = ''
             missing += 1
         time.sleep(PAUSE)
-    if found:
+    if found or missing:
         _save()
     return found, missing, error

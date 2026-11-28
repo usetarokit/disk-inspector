@@ -50,7 +50,6 @@ class GameLibrary(Page):
 
         self.find_button = ttk.Button(self.actions, text=t('games.btn_rescan'), style='Primary.TButton', command=self.start)
         self.find_button.pack(side='right')
-        ttk.Button(self.actions, text=t('games.btn_guide'), command=self.open_guide).pack(side='right', padx=(0, 6))
         self.lookup_button = ttk.Button(self.actions, text=t('games.btn_lookup_names'), command=self.lookup_names)
         self.lookup_button.pack(side='right', padx=(0, 6))
 
@@ -203,13 +202,24 @@ class GameLibrary(Page):
             self.find_button.state(['disabled'])
             self.lookup_button.state(['disabled'])
 
+    def _refresh_lookup_button(self):
+        if self.busy:
+            return
+        count = len(gametitles.pending(list(self.found.values())))
+        if count > 0:
+            self.lookup_button.configure(text=f"{t('games.btn_lookup_names')} ({count})")
+            self.lookup_button.state(['!disabled'])
+        else:
+            self.lookup_button.configure(text=t('games.btn_lookup_names'))
+            self.lookup_button.state(['disabled'])
+
     def finished(self):
         super().finished()
         self.find_button.state(['!disabled'])
-        self.lookup_button.state(['!disabled'])
         self.refresh_drive_options()
         self.resort()
         self.describe()
+        self._refresh_lookup_button()
 
     def handle(self, event, value):
         if event == 'status':
@@ -289,6 +299,7 @@ class GameLibrary(Page):
         c_size = sum(game.size for _, game in items if game.drive.upper() == 'C:\\')
         extra = t('games.summary_c', size=pretty(c_size)) if c_size else ''
         self.summary.configure(text=t('games.summary', count=len(items), total=pretty(total), extra=extra))
+        self._refresh_lookup_button()
         self.update_chart()
 
     def update_chart(self):
@@ -520,9 +531,10 @@ class GameLibrary(Page):
         if game.platform == 'steam':
             self._open_uri('steam://open/settings', t('games.open_steam_status'))
             return
-        if game.launcher_path and os.path.exists(game.launcher_path):
+        launcher = str(game.launcher_path or '').strip()
+        if launcher and ((os.path.isfile(launcher) and launcher.lower().endswith('.exe')) or os.path.isdir(launcher)):
             self._open_uri(
-                game.launcher_path,
+                launcher,
                 t('games.open_launcher_status', platform=games.platform_label(game.platform)),
             )
             return
@@ -532,14 +544,15 @@ class GameLibrary(Page):
         game = self.selected_game()
         if not game:
             return
-        if game.platform == 'steam' and game.appid:
+        appid = str(game.appid or '').strip()
+        if game.platform == 'steam' and appid.isdigit():
             if not messagebox.askyesno(
                 t('games.uninstall_steam_title'),
                 t('games.uninstall_steam_msg', name=gametitles.display_name(game), size=pretty(game.size)),
                 parent=self.root,
             ):
                 return
-            self._open_uri(f'steam://uninstall/{game.appid}', t('games.uninstall_steam_status', name=gametitles.display_name(game)))
+            self._open_uri(f'steam://uninstall/{appid}', t('games.uninstall_steam_status', name=gametitles.display_name(game)))
             return
         self._open_uri('ms-settings:appsfeatures', t('games.open_win_apps_status', name=gametitles.display_name(game)))
 

@@ -44,7 +44,7 @@
   "games.treemap_other": "{count} juegos más",
   "update.auto_check": "Buscar actualizaciones automáticamente (como máximo una vez al día)",
   "update.check_now": "Buscar actualizaciones",
-  "update.privacy_note": "La búsqueda de actualizaciones solo envía la versión, el idioma de la interfaz y un ID de instalación aleatorio creado en este equipo, para contar usuarios anónimos. No se envían archivos, rutas ni datos personales. Desactiva la búsqueda automática para detenerlo por completo.",
+  "update.privacy_note": "La búsqueda de actualizaciones solo lee el archivo estático release.json en tarokit.com; no envía ID de instalación, telemetría, nombres de archivo ni datos personales. Desactívala para detenerla por completo.",
   "update.title": "Buscar actualizaciones",
   "update.failed": "No se pudo conectar con tarokit.com. Inténtalo más tarde.",
   "update.up_to_date": "Tienes la versión más reciente ({version}).",
@@ -203,7 +203,7 @@
   "page.counting": "Página {page} · Contando…",
   "page.simple": "Página {page}",
   "page.full": "Página {page} / {pages:,} · {total:,} elementos",
-  "chart.title": "Las 12 carpetas principales · Haz clic en un bloque para entrar",
+  "chart.title": "Uso por carpeta · Clic para entrar, clic derecho para menú",
   "empty.no_scan": "Los resultados aparecerán aquí cuando inicies un escaneo.",
   "empty.no_match": "Ningún elemento coincide con el filtro actual.",
   "empty.scanning": "Escaneando… todavía no hay elementos que coincidan con esta vista.",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "Independientes (NTE / WuWa)",
   "games.guide.body_standalone": "[Juegos independientes / lanzadores oficiales (Neverness To Everness, Wuthering Waves, miHoYo independiente, etc.)]\n\nPasos generales:\n1. Cierra el juego y su lanzador por completo.\n2. Mueve o copia la carpeta principal del juego a D:.\n3. Abre el lanzador oficial > Ajustes (engranaje) > Localizar juego / Ruta del juego y selecciona la carpeta en D:.\n\nAlternativa si no permite cambiar ruta:\n• Con Símbolo del sistema como administrador, `mklink /J` crea un enlace NTFS desde la ruta original hacia D:.\n\nPara desinstalar:\n• Usa el desinstalador del lanzador o Aplicaciones instaladas de Windows.",
   "games.guide.tab_compress": "Comprimir NTFS (CompactGUI)",
-  "games.guide.body_compress": "[Ahorra un 30%–60% sin mover archivos: compresión transparente NTFS]\n\nEn recursos Unreal/Unity sin comprimir, la compresión NTFS de Windows (LZX / XPRESS8K) reduce el tamaño sin afectar el juego ni las actualizaciones:\n\n• Herramienta GUI recomendada: CompactGUI (código abierto en GitHub).\n• Comandos nativos (Terminal como Administrador):\n  Comprimir:   compact /c /s:\"D:\\Games\\Juego\" /exe:lzx\n  Ver ahorro:  compact /s:\"D:\\Games\\Juego\"\n  Descomprimir: compact /u /s:\"D:\\Games\\Juego\"\n\nNota: Archivos ya cifrados o con mucho vídeo se comprimen menos; es totalmente reversible sin pérdida."
+  "games.guide.body_compress": "[Ahorra un 30%–60% sin mover archivos: compresión transparente NTFS]\n\nEn recursos Unreal/Unity sin comprimir, la compresión NTFS de Windows (LZX / XPRESS8K) reduce el tamaño sin afectar el juego ni las actualizaciones:\n\n• Herramienta GUI recomendada: CompactGUI (código abierto en GitHub).\n• Comandos nativos (Terminal como Administrador):\n  Comprimir:   compact /c /s:\"D:\\Games\\Juego\" /exe:lzx\n  Ver ahorro:  compact /s:\"D:\\Games\\Juego\"\n  Descomprimir: compact /u /s:\"D:\\Games\\Juego\"\n\nNota: Archivos ya cifrados o con mucho vídeo se comprimen menos; es totalmente reversible sin pérdida.",
+  "chart.direct_and_other": "Archivos directos y otras carpetas"
 }

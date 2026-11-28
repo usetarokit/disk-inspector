@@ -9,6 +9,7 @@ import stat
 import threading
 import time
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes as wt
 from dataclasses import dataclass
 from itertools import groupby
@@ -343,12 +344,7 @@ def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed
                 active -= 1
                 cond.notify_all()
             item = (dir_path, parent_path, dir_size, dir_count, file_batch, issues_batch)
-            while not cancel.is_set():
-                try:
-                    results_queue.put(item, timeout=0.05)
-                    break
-                except queue.Full:
-                    pass
+            results_queue.put(item)
 
     def run_workers():
         threads = [threading.Thread(target=worker, daemon=True) for _ in range(n_workers)]
@@ -363,8 +359,6 @@ def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed
         item = results_queue.get()
         if item is None:
             break
-        if cancel.is_set():
-            continue
         on_batch(*item)
 
 
@@ -593,6 +587,28 @@ def fingerprint(row, cancel, full):
     return digest.hexdigest(), identity if meta.st_ino else ('path', row['path']), meta.st_nlink
 
 
+def _iter_candidate_chunks(candidates, chunk_limit=64):
+    """Yield (first_path, [(size, [row, ...]), ...]) batches of size groups up to chunk_limit rows."""
+    batch = []
+    batch_rows = 0
+    first_path = None
+    for size, rows in groupby(candidates, key=lambda row: row['size']):
+        group = list(rows)
+        if not group:
+            continue
+        if first_path is None:
+            first_path = group[0]['path']
+        batch.append((size, group))
+        batch_rows += len(group)
+        if batch_rows >= chunk_limit:
+            yield first_path, batch
+            batch = []
+            batch_rows = 0
+            first_path = None
+    if batch:
+        yield first_path, batch
+
+
 def compare(connection, minimum, cancel, progress):
     skipped = []
     checked = groups = reclaim = 0
@@ -602,6 +618,7 @@ def compare(connection, minimum, cancel, progress):
             SELECT size FROM files WHERE size >= ? GROUP BY size HAVING count(*) > 1
         ) ORDER BY size DESC, id
     ''', (max(1, minimum),))
+
     def update(path):
         nonlocal next_update
         if cancel.is_set():
@@ -611,49 +628,74 @@ def compare(connection, minimum, cancel, progress):
             progress(checked, groups, reclaim, path)
             next_update = now + 0.25
 
+    def sample_one(row):
+        if cancel.is_set():
+            raise Cancelled
+        return fingerprint(row, cancel, False)
+
     connection.execute('DELETE FROM duplicates')
+    pool = None
     try:
-        for size, rows in groupby(candidates, key=lambda row: row['size']):
-            sampled = defaultdict(list)
-            seen = set()
-            for row in rows:
+        for first_path, batch in _iter_candidate_chunks(candidates):
+            if cancel.is_set():
+                raise Cancelled
+            if pool is None:
+                sample_workers = min(4, max(2, scan_worker_count(first_path)))
+                pool = ThreadPoolExecutor(max_workers=sample_workers)
+            futures = [
+                (size, row, pool.submit(sample_one, row))
+                for size, group in batch
+                for row in group
+            ]
+            sampled_by_size = defaultdict(lambda: defaultdict(list))
+            seen_by_size = defaultdict(set)
+            for size, row, future in futures:
                 update(row['path'])
                 try:
-                    digest, identity, links = fingerprint(row, cancel, False)
-                    if identity not in seen:
-                        sampled[digest].append((row, identity, links))
-                        seen.add(identity)
+                    digest, identity, links = future.result()
+                    if identity not in seen_by_size[size]:
+                        sampled_by_size[size][digest].append((row, identity, links))
+                        seen_by_size[size].add(identity)
                     checked += 1
                 except OSError as error:
                     skipped.append((row['path'], str(error)))
-            for bucket in sampled.values():
-                if len(bucket) < 2:
+            for size, _ in batch:
+                sampled = sampled_by_size.get(size)
+                if not sampled:
                     continue
-                verified = defaultdict(list)
-                for row, expected, _ in bucket:
-                    update(row['path'])
-                    try:
-                        digest, identity, links = fingerprint(row, cancel, True)
-                        if identity != expected:
-                            raise OSError(t('engine.err.replaced_after_sample'))
-                        verified[digest].append((row['id'], links))
-                    except OSError as error:
-                        skipped.append((row['path'], str(error)))
-                for digest, matches in verified.items():
-                    if len(matches) < 2:
+                for bucket in sampled.values():
+                    if len(bucket) < 2:
                         continue
-                    linked = sum(links != 1 for _, links in matches)
-                    estimate = (len(matches) - max(1, linked)) * size
-                    connection.executemany('INSERT INTO duplicates VALUES (?,?,?,?)',
-                                           ((file_id, digest, estimate, links) for file_id, links in matches))
-                    groups += 1
-                    reclaim += estimate
+                    verified = defaultdict(list)
+                    for row, expected, _ in bucket:
+                        update(row['path'])
+                        try:
+                            digest, identity, links = fingerprint(row, cancel, True)
+                            if identity != expected:
+                                raise OSError(t('engine.err.replaced_after_sample'))
+                            verified[digest].append((row['id'], links))
+                        except OSError as error:
+                            skipped.append((row['path'], str(error)))
+                    for digest, matches in verified.items():
+                        if len(matches) < 2:
+                            continue
+                        linked = sum(links != 1 for _, links in matches)
+                        estimate = (len(matches) - max(1, linked)) * size
+                        connection.executemany(
+                            'INSERT INTO duplicates VALUES (?,?,?,?)',
+                            ((file_id, digest, estimate, links) for file_id, links in matches),
+                        )
+                        groups += 1
+                        reclaim += estimate
         if cancel.is_set():
             raise Cancelled
         connection.execute('DELETE FROM plan')
     except BaseException:
         connection.rollback()
         raise
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
     connection.commit()
     return checked, groups, reclaim, len(skipped), skipped[:200]
 

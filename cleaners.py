@@ -206,6 +206,19 @@ CATALOG = (
 BY_KEY = {target.key: target for target in CATALOG}
 
 
+def _system_tool(name):
+    """Resolve Windows built-in CLI tools from System32 so PATH entries cannot hijack them."""
+    sys_root = os.environ.get('SystemRoot') or os.environ.get('WINDIR') or r'C:\Windows'
+    candidates = {
+        'powershell': os.path.join(sys_root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        'tasklist': os.path.join(sys_root, 'System32', 'tasklist.exe'),
+    }
+    fixed = candidates.get(name.lower())
+    if fixed and os.path.isfile(fixed):
+        return fixed
+    return shutil.which(name)
+
+
 def is_admin():
     try:
         return bool(ct.windll.shell32.IsUserAnAdmin())
@@ -213,13 +226,21 @@ def is_admin():
         return False
 
 
-def relaunch_as_admin(script):
+def relaunch_as_admin(script, args=()):
+    shell32 = ct.WinDLL('shell32', use_last_error=True)
+    shell32.ShellExecuteW.restype = ct.c_void_p
+    shell32.ShellExecuteW.argtypes = (
+        wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ct.c_int,
+    )
+    extra = [str(arg) for arg in args]
     if getattr(sys, 'frozen', False):
-        result = ct.windll.shell32.ShellExecuteW(None, 'runas', sys.executable, '', None, 1)
+        params = subprocess.list2cmdline(extra)
+        result = shell32.ShellExecuteW(None, 'runas', sys.executable, params, None, 1)
     else:
         executable = sys_executable()
-        result = ct.windll.shell32.ShellExecuteW(None, 'runas', executable, f'"{script}"', None, 1)
-    return result > 32
+        params = subprocess.list2cmdline([str(script), *extra])
+        result = shell32.ShellExecuteW(None, 'runas', executable, params, None, 1)
+    return int(result or 0) > 32
 
 
 def sys_executable():
@@ -230,7 +251,8 @@ def sys_executable():
 
 def running_processes():
     try:
-        output = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True,
+        tool = _system_tool('tasklist') or 'tasklist'
+        output = subprocess.run([tool, '/FO', 'CSV', '/NH'], capture_output=True, text=True,
                                 timeout=15, creationflags=NO_WINDOW, errors='replace').stdout
     except (OSError, subprocess.SubprocessError):
         return set()
@@ -341,7 +363,7 @@ def measure(target, cancel, running=frozenset(), excluded=()):
     result = Measure()
     result.running = [name for name in target.processes if name.lower() in running]
     if target.command:
-        result.tool = shutil.which(target.command[0])
+        result.tool = _system_tool(target.command[0])
     if target.key == 'recyclebin':
         result.size, result.files = recycle_bin_size()
         result.eligible = result.size
@@ -449,7 +471,7 @@ def clean(target, cancel, progress, excluded=(), hwnd=None):
             errors.append(t('cleaners.err.recycle_win', code=code & 0xffffffff))
         after, _ = recycle_bin_size()
         return max(0, before - after), items, errors
-    tool = shutil.which(target.command[0]) if target.command else None
+    tool = _system_tool(target.command[0]) if target.command else None
     if tool:
         before = measure(target, cancel, excluded=excluded).size
         try:

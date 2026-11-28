@@ -44,7 +44,7 @@
   "games.treemap_other": "その他 {count} 本",
   "update.auto_check": "自動で更新を確認する（1 日 1 回まで）",
   "update.check_now": "今すぐ更新を確認",
-  "update.privacy_note": "更新確認で送信するのは、アプリのバージョン、表示言語、この PC で生成したランダムなインストール ID のみで、匿名の利用者数の集計に使います。ファイル、パス、個人情報は送信しません。自動確認をオフにすると完全に停止します。",
+  "update.privacy_note": "更新確認では tarokit.com の静的 release.json のみを取得します。インストール ID、テレメトリ、ファイル名、個人情報は一切送信しません。自動確認をオフにすると完全に停止します。",
   "update.title": "更新の確認",
   "update.failed": "tarokit.com に接続できませんでした。しばらくしてから再試行してください。",
   "update.up_to_date": "最新バージョン（{version}）を使用しています。",
@@ -203,7 +203,7 @@
   "page.counting": "{page} ページ目 · 件数を集計中…",
   "page.simple": "{page} ページ目",
   "page.full": "{page} / {pages:,} ページ · 全 {total:,} 件",
-  "chart.title": "容量上位 12 フォルダー · クリックして中を表示",
+  "chart.title": "フォルダー容量の割合 · クリックで詳細、右クリックでメニュー",
   "empty.no_scan": "スキャンを開始すると、ここに結果が表示されます。",
   "empty.no_match": "現在の条件に一致する項目はありません。",
   "empty.scanning": "スキャン中… このビューに一致する項目はまだありません。",
@@ -950,5 +950,6 @@
   "games.guide.tab_standalone": "独立版（異環・鳴潮など）",
   "games.guide.body_standalone": "【スタンドアロン／公式ランチャーゲーム（異環 NTE・鳴潮・独立版 HoYo 系など）】\n\n基本手順：\n1. ゲームとランチャーを完全に終了します。\n2. ゲーム本体フォルダを D ドライブへ移動／コピーします。\n3. 公式ランチャーの設定（歯車アイコン）から「ゲームパス／Locate Game」を開き、D ドライブのフォルダを指定します。\n\nパス変更機能がない場合：\n• 管理者コマンドプロンプトの `mklink /J`（NTFS ジャンクション）で旧パスから D ドライブへリンクできます。\n\n削除する場合：\n• フォルダを手動削除せず、ランチャーまたは Windows「インストールされているアプリ」からアンインストールしてください。",
   "games.guide.tab_compress": "移動せず圧縮（CompactGUI）",
-  "games.guide.body_compress": "【ファイルを動かさず 30%～60% 削減：Windows NTFS 透過圧縮】\n\nUnreal／Unity などの非圧縮アセットは、Windows 標準の透過圧縮（LZX / XPRESS8K）で起動や更新に影響なく容量を削減できます：\n\n• オープンソース GUI：CompactGUI（GitHub、Steam ゲーム別の圧縮率 DB 付き）。\n• Windows 標準コマンド（管理者ターミナル）：\n  圧縮：compact /c /s:\"D:\\Games\\MyGame\" /exe:lzx\n  確認：compact /s:\"D:\\Games\\MyGame\"\n  解除：compact /u /s:\"D:\\Games\\MyGame\"\n\n注意：暗号化済み・動画中心のゲームは圧縮率が低くなります。いつでも可逆的に元に戻せます。"
+  "games.guide.body_compress": "【ファイルを動かさず 30%～60% 削減：Windows NTFS 透過圧縮】\n\nUnreal／Unity などの非圧縮アセットは、Windows 標準の透過圧縮（LZX / XPRESS8K）で起動や更新に影響なく容量を削減できます：\n\n• オープンソース GUI：CompactGUI（GitHub、Steam ゲーム別の圧縮率 DB 付き）。\n• Windows 標準コマンド（管理者ターミナル）：\n  圧縮：compact /c /s:\"D:\\Games\\MyGame\" /exe:lzx\n  確認：compact /s:\"D:\\Games\\MyGame\"\n  解除：compact /u /s:\"D:\\Games\\MyGame\"\n\n注意：暗号化済み・動画中心のゲームは圧縮率が低くなります。いつでも可逆的に元に戻せます。",
+  "chart.direct_and_other": "この階層のファイル・その他"
 }

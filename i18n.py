@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TaroKit' / 'DiskInspector'
@@ -101,14 +102,42 @@ def _load_json(code: str) -> dict[str, str]:
         return {}
 
 
+_SETTINGS_LOCK = threading.Lock()
+
+
+def read_settings() -> dict:
+    """Thread-safe read of SETTINGS_FILE; returns {} if missing or invalid."""
+    with _SETTINGS_LOCK:
+        try:
+            data = json.loads(SETTINGS_FILE.read_text(encoding='utf-8'))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+
+def update_settings(**changes) -> None:
+    """Thread-safe, atomic merge-update of SETTINGS_FILE."""
+    with _SETTINGS_LOCK:
+        try:
+            data = json.loads(SETTINGS_FILE.read_text(encoding='utf-8')) if SETTINGS_FILE.is_file() else {}
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        data.update(changes)
+        try:
+            SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            pending = SETTINGS_FILE.with_suffix('.json.tmp')
+            pending.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            os.replace(pending, SETTINGS_FILE)
+        except OSError:
+            pass
+
+
 def _read_setting() -> str:
-    try:
-        data = json.loads(SETTINGS_FILE.read_text(encoding='utf-8'))
-        value = data.get('language', 'auto')
-        if isinstance(value, str) and (value == 'auto' or value in SUPPORTED_CODES):
-            return value
-    except (OSError, ValueError, AttributeError):
-        pass
+    value = read_settings().get('language', 'auto')
+    if isinstance(value, str) and (value == 'auto' or value in SUPPORTED_CODES):
+        return value
     return 'auto'
 
 
@@ -126,18 +155,7 @@ def set_locale(setting: str) -> str:
     """Persist language preference ('auto' or a supported code) and reload catalog."""
     if setting != 'auto' and setting not in SUPPORTED_CODES:
         setting = 'auto'
-    try:
-        data = json.loads(SETTINGS_FILE.read_text(encoding='utf-8')) if SETTINGS_FILE.is_file() else {}
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
-    data['language'] = setting
-    try:
-        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    except OSError:
-        pass
+    update_settings(language=setting)
     return init(setting)
 
 
