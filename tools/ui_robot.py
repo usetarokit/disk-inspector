@@ -639,29 +639,32 @@ def scenario_games_list_select_reveal_uninstall_and_guide(robot):
 
 def scenario_switching_language_rebuilds_every_label(robot):
     options = dict(disk_app.language_options())
+    start_code = disk_app.i18n.active_locale()
+    target_code = 'zh-tw' if start_code == 'en' else 'en'
+    start_label = robot.app.nav['quick'].cget('text')
     box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
                and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
-    chinese = robot.app.nav['quick'].cget('text')
-    robot.app.language_var.set(options['en'])
+    robot.app.language_var.set(options[target_code])
     box.event_generate('<<ComboboxSelected>>')
     robot.idle()
     robot.pump(0.3)
-    english = robot.app.nav['quick'].cget('text')
-    assert english != chinese and english.isascii(), f'the sidebar still says "{english}"'
+    switched = robot.app.nav['quick'].cget('text')
+    assert switched != start_label and (switched.isascii() if target_code == 'en' else not switched.isascii()), (
+        f'the sidebar still says "{switched}"')
     robot.nav('dashboard')  # pages are rebuilt in the new language when they are next opened
     robot.idle()
     dashboard = robot.app.pages['dashboard']
-    assert dashboard.layout is not None, 'the dashboard did not rebuild in English'
+    assert dashboard.layout is not None, f'the dashboard did not rebuild in {target_code}'
     assert t('dash.drives_title') in [text_of(w) for w in walk(dashboard.frame)] or any(
         t('dash.drives_title') in str(c.itemcget(i, 'text')) for c in walk(dashboard.frame) if isinstance(c, tk.Canvas)
-        for i in c.find_all() if c.type(i) == 'text'), 'the dashboard is not in English'
+        for i in c.find_all() if c.type(i) == 'text'), f'the dashboard is not in {target_code}'
     box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
                and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
-    robot.app.language_var.set(options['zh-tw'])
+    robot.app.language_var.set(options[start_code])
     box.event_generate('<<ComboboxSelected>>')
     robot.idle()
     robot.pump(0.3)
-    assert robot.app.nav['quick'].cget('text') == chinese, 'switching back did not restore the labels'
+    assert robot.app.nav['quick'].cget('text') == start_label, 'switching back did not restore the labels'
 
 
 def scenario_splash_reveals_a_finished_dashboard(robot):
