@@ -68,14 +68,14 @@ def save_settings(**values):
         pass
 
 
-def save_cache(name, data, *, partial=False):
+def save_cache(name, data, *, partial=False, when=None):
     """partial marks results from a run the user stopped, so summaries do not treat them as complete."""
     pending = None
     try:
         DATA.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', dir=DATA, encoding='utf-8', delete=False) as stream:
             pending = Path(stream.name)
-            record = {'time': time.time(), 'data': data}
+            record = {'time': when or time.time(), 'data': data}
             if partial:
                 record['partial'] = True
             json.dump(record, stream, ensure_ascii=False)

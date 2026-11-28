@@ -11,6 +11,8 @@ from tkinter import messagebox, ttk
 import aimodels
 import charts
 import engine
+import i18n
+import modelmap
 import windows
 from devpages import (BG, INK, LEVELS, OFF, ON, CleanupReport, Page, cache_partial, chip, confirm, load_cache, pretty,
                       save_cache, show_cleanup_report, stamp, ui_font)
@@ -23,6 +25,7 @@ class AiModels(Page):
             ('#0', t('ai.col_model'), 420, 'w'),
             ('source', t('ai.col_source'), 110, 'w'),
             ('category', t('ai.col_category'), 110, 'w'),
+            ('family', t('ai.col_family'), 130, 'w'),
             ('size', t('ai.col_size'), 100, 'e'),
             ('mtime', t('ai.col_mtime'), 100, 'e'),
             ('state', t('ai.col_state'), 190, 'w'),
@@ -32,6 +35,7 @@ class AiModels(Page):
         self.found = {}
         self.checked = set()
         self.sort = ('size', True)
+        self.group = None  # the treemap group being drilled into, or None for all groups
         self.loaded = False
         self.partial = False
         self.find_button = ttk.Button(self.actions, text=t('ai.btn_rescan'), style='Primary.TButton', command=self.start)
@@ -54,8 +58,24 @@ class AiModels(Page):
         select = ttk.Combobox(legend, textvariable=self.filter, state='readonly', width=18,
                               values=[label for _, label in self._filter_options])
         select.pack(side='right')
-        select.bind('<<ComboboxSelected>>', lambda _: self.resort())
+        select.bind('<<ComboboxSelected>>', lambda _: self.leave_group())
         ttk.Label(legend, text=t('label.show')).pack(side='right', padx=6)
+
+        options = ttk.Frame(self.frame)
+        options.pack(fill='x', pady=(0, 6))
+        group_options = [('kind', t('kind.by_kind')), ('family', t('kind.by_family')), ('source', t('kind.by_source'))]
+        self._label_to_mode = {label: code for code, label in group_options}
+        ttk.Label(options, text=t('kind.group_by')).pack(side='left', padx=(0, 6))
+        self.group_mode = tk.StringVar(value=group_options[0][1])
+        grouping = ttk.Combobox(options, textvariable=self.group_mode, state='readonly', width=18,
+                                values=[label for _, label in group_options])
+        grouping.pack(side='left')
+        grouping.bind('<<ComboboxSelected>>', lambda _: self.leave_group())
+        self.back_button = ttk.Button(options, text=t('kind.back'), command=self.leave_group)
+        self.hide_comfy = tk.BooleanVar(value=bool(i18n.read_settings().get('ai_hide_comfy', False)))
+        self.comfy_check = ttk.Checkbutton(options, text=t('ai.hide_comfy'), variable=self.hide_comfy,
+                                           command=self.toggle_comfy)
+        self.comfy_check.pack(side='right')
 
         self.chart = charts.ChartCanvas(self.frame, height=76)
         self.chart.pack(fill='x', pady=(0, 6))
@@ -63,12 +83,15 @@ class AiModels(Page):
         bottom = self.footer()
         row = ttk.Frame(bottom)
         row.pack(fill='x', before=self.progress, pady=(6, 0))
-        self.summary = tk.Label(row, bg=BG, fg=INK, font=(ui_font(), 10, 'bold'), anchor='w')
-        self.summary.pack(side='left')
+        self.summary = tk.Label(row, bg=BG, fg=INK, font=(ui_font(), 10, 'bold'), anchor='w', justify='left',
+                                width=1)
         self.delete_button = ttk.Button(row, text=t('ai.btn_remove'), style='Primary.TButton', command=self.delete)
         self.delete_button.pack(side='right')
         ttk.Button(row, text=t('btn.clear_all'), command=self.clear).pack(side='right', padx=6)
         ttk.Button(row, text=t('btn.open_explorer'), command=self.reveal).pack(side='right')
+        # Packed last so a long summary wraps in the space left over instead of squeezing the buttons.
+        self.summary.pack(side='left', fill='x', expand=True)
+        self.summary.bind('<Configure>', lambda e: self.summary.configure(wraplength=max(1, e.width - 8)))
         self.detail = ttk.Label(bottom, foreground=INK, wraplength=self.px(900), justify='left')
         self.detail.pack(fill='x', before=row, pady=(6, 0))
 
@@ -139,8 +162,20 @@ class AiModels(Page):
         self.resort()
 
     @staticmethod
-    def save_inventory(models, *, partial=False):
-        save_cache('aimodels', {'version': 2, 'models': [model.to_json() for model in models]}, partial=partial)
+    def save_inventory(models, *, partial=False, when=None):
+        save_cache('aimodels', {'version': 2, 'models': [model.to_json() for model in models]}, partial=partial,
+                   when=when)
+
+    def forget(self, paths):
+        """Drop rows for files another page has just removed."""
+        gone = [iid for iid, model in self.found.items() if os.path.normcase(model.path) in paths]
+        for iid in gone:
+            self.found.pop(iid)
+            self.checked.discard(iid)
+            self.tree.delete(iid)
+        if gone:
+            aimodels.mark_duplicates(list(self.found.values()))
+            self.resort()
 
     def handle(self, event, value):
         if event == 'status':
@@ -152,9 +187,11 @@ class AiModels(Page):
         elif event == 'removed':
             iid, ok = value
             if ok and iid in self.found:
-                self.found.pop(iid)
+                model = self.found.pop(iid)
                 self.checked.discard(iid)
                 self.tree.delete(iid)
+                self.app.forget_comfy_models({os.path.normcase(model.path)})
+                self.update_summary()  # the totals and the map shrink as each model goes
         elif event == 'report':
             recycled, removed, done, errors, cleanup = value
             aimodels.mark_duplicates(list(self.found.values()))
@@ -167,6 +204,54 @@ class AiModels(Page):
         iid = self.tree.insert('', 'end', text='')
         self.found[iid] = model
         self.render(iid)
+        if self.hidden(model):
+            self.tree.detach(iid)
+
+    def hidden(self, model):
+        return self.hide_comfy.get() and modelmap.is_comfy(model)
+
+    def shown(self):
+        return [(iid, model) for iid, model in self.found.items() if not self.hidden(model)]
+
+    def toggle_comfy(self):
+        i18n.update_settings(ai_hide_comfy=self.hide_comfy.get())
+        # A row that cannot be seen must not stay ticked for removal.
+        self.checked = {iid for iid in self.checked if iid in self.found and not self.hidden(self.found[iid])}
+        if self.hide_comfy.get() and self._label_to_filter.get(self.filter.get()) == 'ComfyUI / SD':
+            self.filter.set(t('ai.filter_all'))
+        self.leave_group()
+
+    def mode(self):
+        return self._label_to_mode.get(self.group_mode.get(), 'kind')
+
+    @staticmethod
+    def source_of(model):
+        return 'ComfyUI / SD' if modelmap.is_comfy(model) else model.source
+
+    def group_of(self, model):
+        mode = self.mode()
+        if mode == 'kind':
+            return modelmap.model_kind(model)
+        if mode == 'family':
+            return modelmap.family(model.name, model.path)
+        return self.source_of(model)
+
+    def group_label(self, code):
+        mode = self.mode()
+        if mode == 'kind':
+            return modelmap.kind_label(code)
+        return modelmap.family_label(code) if mode == 'family' else code
+
+    def filtered(self):
+        """Rows passing the checkbox and the source filter, before any treemap group is chosen."""
+        choice = self._label_to_filter.get(self.filter.get(), 'all')
+        return [(iid, model) for iid, model in self.shown()
+                if choice == 'all' or (choice == 'duplicates' and model.duplicate_of)
+                or choice == self.source_of(model)]
+
+    def leave_group(self):
+        self.group = None
+        self.resort()
 
     def unused(self):
         try:
@@ -185,22 +270,23 @@ class AiModels(Page):
         else:
             state, tag = t('ai.state_redownload'), 'cost'
         self.tree.item(iid, text=f'{mark}  {model.name}', tags=(tag,), values=(
-            model.source, model.category, pretty(model.size),
+            model.source, modelmap.kind_label(modelmap.model_kind(model)),
+            modelmap.family_label(modelmap.family(model.name, model.path)), pretty(model.size),
             time.strftime('%Y-%m-%d', time.localtime(model.mtime)) if model.mtime else '', state, model.path))
 
     def resort(self):
         key, descending = self.sort
-        fields = {'#0': lambda m: m.name.lower(), 'source': lambda m: m.source, 'category': lambda m: m.category,
+        fields = {'#0': lambda m: m.name.lower(), 'source': lambda m: m.source,
+                  'category': lambda m: modelmap.kind_label(modelmap.model_kind(m)),
+                  'family': lambda m: modelmap.family(m.name, m.path).lower(),
                   'size': lambda m: m.size, 'mtime': lambda m: m.mtime, 'state': lambda m: bool(m.duplicate_of),
                   'path': lambda m: m.path.lower()}
-        choice = self._label_to_filter.get(self.filter.get(), 'all')
-        visible = []
-        for iid, model in self.found.items():
-            src_match = model.source == choice or (choice == 'ComfyUI / SD' and model.source == 'ComfyUI／SD')
-            if choice == 'all' or src_match or (choice == 'duplicates' and model.duplicate_of):
-                visible.append(iid)
-            else:
-                self.tree.detach(iid)
+        # A group that no longer has members (after a removal or a filter change) drops back to all groups.
+        if self.group is not None and not any(self.group_of(m) == self.group for _, m in self.filtered()):
+            self.group = None
+        visible = [iid for iid, model in self.filtered() if self.group is None or self.group_of(model) == self.group]
+        if self.found:
+            self.tree.detach(*self.found)
         unused = self.unused()
         for index, iid in enumerate(sorted(visible, key=lambda iid: fields[key](self.found[iid]), reverse=descending)):
             self.tree.move(iid, '', index)
@@ -213,58 +299,53 @@ class AiModels(Page):
 
     def update_summary(self):
         chosen = [self.found[iid] for iid in self.checked if iid in self.found]
-        total = sum(model.size for model in self.found.values())
-        duplicates = sum(model.size for model in self.found.values() if model.duplicate_of)
+        models = [model for _, model in self.shown()]
+        total = sum(model.size for model in models)
+        duplicates = sum(model.size for model in models if model.duplicate_of)
         extra = t('ai.summary_dup', size=pretty(duplicates)) if duplicates else ''
+        hidden = [model for model in self.found.values() if self.hidden(model)]
+        if hidden:
+            extra += t('ai.summary_hidden', count=len(hidden), size=pretty(sum(model.size for model in hidden)))
         self.summary.configure(text=t('ai.summary', count=len(chosen), selected=pretty(sum(m.size for m in chosen)),
-                                      total_count=len(self.found), total_size=pretty(total), extra=extra))
+                                      total_count=len(models), total_size=pretty(total), extra=extra))
         self.delete_button.state(['!disabled'] if chosen and not self.busy else ['disabled'])
         self.update_chart()
 
     def update_chart(self):
-        buckets = {}
-        for m in self.found.values():
-            src = 'ComfyUI / SD' if m.source == 'ComfyUI／SD' else m.source
-            prev_sz, prev_cnt = buckets.get(src, (0, 0))
-            buckets[src] = (prev_sz + m.size, prev_cnt + 1)
-        ordered = sorted(buckets.items(), key=lambda kv: kv[1][0], reverse=True)
-        total = sum(m.size for m in self.found.values())
-        duplicates = sum(m.size for m in self.found.values() if m.duplicate_of)
-        current = self._label_to_filter.get(self.filter.get(), 'all')
-        segments = [
-            {
-                'key': src,
-                'label': f'{src} ({pretty(sz)})',
-                'value': sz,
-                'color': charts.PALETTE[i % len(charts.PALETTE)],
-                'active': current == src,
-                'tooltip': t('chart.ai_tip', source=src, size=pretty(sz), count=cnt,
-                             pct=(sz / total * 100 if total else 0.0)),
-            }
-            for i, (src, (sz, cnt)) in enumerate(ordered)
-        ]
+        rows = self.filtered()
+        mode = self.mode()
+        entries = [(self.group_of(model), model.name, model.size, iid) for iid, model in rows]
+        tiles = modelmap.group_tiles(mode, entries, self.group_label, pretty)
+        title = t('kind.chart_title')
+        members = [entry for entry in entries if entry[0] == self.group]
+        if self.group is not None and members:
+            codes = [tile['key'][1] for tile in tiles]
+            tiles = modelmap.model_tiles(members, modelmap.color_for(mode, self.group, codes), pretty)
+            title = t('kind.chart_group_title', group=self.group_label(self.group))
+            entries = members
+            self.back_button.pack(side='left', padx=(8, 0))
+        else:
+            self.back_button.pack_forget()
+        total = sum(entry[2] for entry in entries)
+        duplicates = sum(self.found[entry[3]].size for entry in entries if self.found[entry[3]].duplicate_of)
         if duplicates:
             right_text = t('chart.ai_right', total=pretty(total), dupes=pretty(duplicates))
         elif total:
             right_text = t('chart.ai_right_nodup', total=pretty(total))
         else:
             right_text = ''
-        self.chart.set_stacked(
-            t('chart.ai_title'),
-            segments,
-            total=total,
-            right_text=right_text,
-            height=76,
-            on_click=self.on_chart_click,
-            empty_text=t('chart.ai_empty'),
-        )
+        self.chart.set_treemap(title, tiles, right_text=right_text, height=modelmap.map_height(self.root),
+                               on_click=self.on_chart_click, empty_text=t('chart.ai_empty'))
 
-    def on_chart_click(self, source):
-        if self._label_to_filter.get(self.filter.get(), 'all') == source:
-            self.filter.set(t('ai.filter_all'))
-        elif source in self._label_to_filter:
-            self.filter.set(source)
-        self.resort()
+    def on_chart_click(self, key):
+        what, value = key
+        if what == 'group':
+            self.group = value
+            self.resort()
+        elif value in self.found:
+            self.tree.selection_set(value)
+            self.tree.focus(value)
+            self.tree.see(value)
 
     def click(self, event):
         iid = self.tree.identify_row(event.y)

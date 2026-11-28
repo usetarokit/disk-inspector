@@ -20,12 +20,15 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import i18n
+import modelmap
 from i18n import t
 
+import aimodels
 import aipage
 import charts
 import cleaners
 import comfy
+import comfyclean
 import dashboard
 import devpages
 import engine
@@ -126,6 +129,10 @@ def model_filter_options():
         (comfy.STATUS_MISSING, t('comfy.status.missing')),
         (comfy.STATUS_NO_WORKFLOWS, t('comfy.status.no_workflows')),
     )
+
+
+def model_group_options():
+    return (('kind', t('kind.by_kind')), ('family', t('kind.by_family')), ('status', t('kind.by_status')))
 
 
 def file_columns():
@@ -360,6 +367,10 @@ class App:
         self.models_db.execute('PRAGMA journal_mode=WAL')
         self.model_roots, self.workflow_roots = [], []
         self.model_filter = tk.StringVar(value=t('filter.models_all'))
+        self.model_group_by = 'kind'
+        self.model_group = None  # the treemap group being drilled into, or None for all groups
+        self.model_checked = set()  # paths ticked for removal; only unused models can be ticked
+        self.model_cleanup = False
         self.model_summary = None
         self.verdict_filter = tk.StringVar(value=t('filter.all'))
         self.large_threshold = tk.StringVar(value='0.5')
@@ -617,6 +628,7 @@ class App:
         self.chart.bind('<Motion>', self.chart_motion)
         self.chart.bind('<Leave>', self.chart_leave)
         self.viz_chart = charts.ChartCanvas(main, height=76)
+        self.model_bar = ttk.Frame(main)
 
         table_frame = ttk.Frame(main)
         self.table_frame = table_frame
@@ -634,6 +646,8 @@ class App:
             self.table.tag_configure(advice, foreground=color, background=background)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.describe_selection())
         self.table.bind('<Double-1>', self.activate_row)
+        self.table.bind('<Button-1>', self.click_model_tick)
+        self.table.bind('<space>', lambda _: self.toggle_model_tick(self.table.focus()))
 
         footer = ttk.Frame(main)
         footer.pack(side='bottom', fill='x')
@@ -1139,14 +1153,11 @@ class App:
             self.page = 0
         elif job == 'models' and event == 'done':
             self.model_summary = value
-            try:
-                (self.index_directory / 'model-audit.json').write_text(json.dumps(
-                    {'time': time.time(), 'summary': list(value[:4]), 'models': self.model_roots,
-                     'workflows': self.workflow_roots}, ensure_ascii=False), encoding='utf-8')
-            except OSError:
-                pass
+            self.save_model_audit(time.time())
             self.status.set(t('status.models_done', models=value[0], workflows=value[1], missing=value[2], skipped=value[3]))
             self.page = 0
+        elif job == 'cleanup' and event == 'done' and self.model_cleanup:
+            self.finish_model_cleanup(*value)
         elif job == 'cleanup' and event == 'done':
             moved, removed_bytes, errors, cleanup = value
             self.count -= moved
@@ -1159,6 +1170,8 @@ class App:
             self.status.set(headline + '\n' + cleanup.space_summary())
             devpages.show_cleanup_report(self.root, lambda units: px(self.root, units), headline, cleanup, [], errors)
             self.page = 0
+        if job == 'cleanup':
+            self.model_cleanup = False
         if event == 'cancelled':
             self.status.set(t('status.cancelled'))
         elif event == 'error':
@@ -1185,7 +1198,7 @@ class App:
                 previous = read_scan_metadata(self.index_directory)
                 meta = {'database': database.name, 'count': count, 'total': total, 'skipped': skipped,
                         'date': captured, 'partial': False, 'scope': scope, 'choice': choice, 'folder': folder,
-                        'elapsed': round(elapsed, 1), 'fast': self.scan_fast}
+                        'elapsed': max(0.1, round(elapsed, 1)), 'fast': self.scan_fast}
                 write_scan_metadata(self.index_directory, meta)
         except (OSError, sqlite3.Error):
             connection.close()
@@ -1420,10 +1433,16 @@ class App:
         self.subtitle.configure(text=subtitle)
         for child in self.criteria.winfo_children():
             child.destroy()
+        self.model_group = None
         self.compare_button.pack_forget()
         self.chart.pack_forget()
         self.viz_chart.hide_tooltip()
         self.viz_chart.pack_forget()
+        self.model_bar.pack_forget()
+        for child in self.model_bar.winfo_children():
+            child.destroy()
+        if mode == 'models':
+            self.model_bar.pack(fill='x', pady=(0, 6), before=self.table_frame)
         if mode in ('large', 'dupes', 'old'):
             label, variable = ((t('label.min_days'), self.days) if mode == 'old' else (t('label.min_gb'), self.large_threshold)
                                if mode == 'large' else (t('label.min_gb'), self.threshold))
@@ -1468,10 +1487,25 @@ class App:
                 tk.Label(self.criteria, text=f' ● {verdict.label(advice)} ', fg=color, bg=background, font=(font, 8, 'bold')).pack(side='left', padx=(6, 0))
         if mode == 'models':
             button(self.criteria, t('btn.model_scope'), self.model_scope, True).pack(side='left', padx=(0, 6))
+            self.model_rescan_button = button(self.criteria, t('comfy.rescan'), self.rescan_models)
+            self.model_rescan_button.pack(side='left', padx=(0, 6))
             select = ttk.Combobox(self.criteria, textvariable=self.model_filter, state='readonly', width=18,
                                   values=[label for _, label in model_filter_options()])
             select.pack(side='left')
             select.bind('<<ComboboxSelected>>', lambda _: self.apply_filter())
+            ttk.Label(self.model_bar, text=t('kind.group_by')).pack(side='left', padx=(0, 6))
+            options = dict(model_group_options())
+            grouping = ttk.Combobox(self.model_bar, state='readonly', width=18, values=list(options.values()))
+            grouping.set(options[self.model_group_by])
+            grouping.pack(side='left')
+            grouping.bind('<<ComboboxSelected>>', lambda _: self.group_models_by(
+                {label: code for code, label in options.items()}[grouping.get()]))
+            self.model_back_button = button(self.model_bar, t('kind.back'), lambda: self.choose_model_group(None))
+            # Right of the grouping row: the footer has no room for these in a narrow window.
+            self.model_clear_button = button(self.model_bar, t('btn.clear_all'), self.clear_model_ticks)
+            self.model_clear_button.pack(side='right')
+            self.model_select_button = button(self.model_bar, t('comfy.clean.select_unused'), self.select_unused_models)
+            self.model_select_button.pack(side='right', padx=(0, 6))
             if self.model_summary is None and not self.job:
                 self.root.after(150, self.auto_model_audit)
         if self.compact:
@@ -1490,6 +1524,21 @@ class App:
             self.start_model_audit(found_models, found_workflows)
         else:
             self.status.set(t('status.comfy_not_found'))
+
+    def rescan_models(self):
+        """Audit the same model and workflow folders again: only those, not the whole disk."""
+        if self.job or self.cleanup_active or self.closing:
+            return
+        models, workflows = self.model_roots, self.workflow_roots
+        if not models or not workflows:
+            self.status.set(t('status.detecting_comfy'))
+            models, workflows = comfy.discover([path for path, fixed in self.drive_list if fixed])
+        if not models or not workflows:
+            self.status.set(t('status.comfy_not_found'))
+            return
+        wanted = self.model_filter.get()
+        self.start_model_audit(models, workflows)
+        self.model_filter.set(wanted)
 
     def apply_filter(self):
         if self.mode == 'large' and self.minimum(variable=self.large_threshold) is None:
@@ -1553,6 +1602,14 @@ class App:
             if search:
                 where.append("instr(lower(path || ' ' || name || ' ' || workflows), ?) > 0")
                 values.append(search)
+            if self.model_group is not None:
+                members = [entry[3] for entry in self.model_entries(self.model_rows(self.models_db, search))
+                           if entry[0] == self.model_group]
+                if members:
+                    where.append(f'id IN ({",".join("?" * len(members))})')
+                    values.extend(members)
+                else:
+                    self.model_group = None
             return columns, self.sorted_query('SELECT * FROM models', where, key, descending, columns, 'id'), values
         if mode == 'overview':
             columns = [('path', t('col.folder_or_drive'), 500), ('size', t('col.total_size'), 140),
@@ -1760,10 +1817,16 @@ class App:
         else:
             self.keep_button.pack_forget()
         if self.mode == 'models':
+            # This page ticks unused models; it has no folders to open.
+            self.folder_button.pack_forget()
+            self.recycle_button.configure(command=self.remove_ticked_models, style='Primary.TButton')
             if not self.references_button.winfo_manager():
                 self.references_button.pack(side='left', padx=(0, 6))
         else:
             self.references_button.pack_forget()
+            if not self.folder_button.winfo_manager():
+                self.folder_button.pack(side='left', after=self.recycle_button)
+            self.recycle_button.configure(text=t('btn.preview_recycle'), command=self.preview, style='TButton')
         subtitle = modes()[self.mode][1]
         if self.mode == 'growth' and self.baseline_info and self.job != 'scan':
             captured, _, grown, smaller = self.baseline_info
@@ -1908,22 +1971,7 @@ class App:
             return {r['age']: (r['size'] or 0, r['count']) for r in rows}
         if mode == 'models':
             _, search = ctx
-            if search:
-                rows = connection.execute(
-                    "SELECT status, coalesce(sum(size), 0) AS size, count(*) AS count FROM models "
-                    "WHERE instr(lower(path || ' ' || name || ' ' || workflows), ?) > 0 GROUP BY status",
-                    (search,),
-                ).fetchall()
-            else:
-                rows = connection.execute(
-                    'SELECT status, coalesce(sum(size), 0) AS size, count(*) AS count FROM models GROUP BY status'
-                ).fetchall()
-            totals = {}
-            for r in rows:
-                code = comfy.normalize_status(r['status'])
-                prev_sz, prev_cnt = totals.get(code, (0, 0))
-                totals[code] = (prev_sz + (r['size'] or 0), prev_cnt + r['count'])
-            return totals
+            return self.model_rows(connection, search)
         if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
             _, search, file_folder, type_filter, age_filter, cutoffs, large_min, old_cutoff, dl_roots = ctx
             where, values = [], []
@@ -2035,7 +2083,15 @@ class App:
             )
             return
         if mode == 'models':
-            totals = payload or {}
+            if self.model_group_by != 'status':
+                self.render_model_map(payload or [])
+                return
+            self.model_back_button.pack_forget()
+            totals = {}
+            for row in payload or []:
+                code = comfy.normalize_status(row['status'])
+                prev_sz, prev_cnt = totals.get(code, (0, 0))
+                totals[code] = (prev_sz + (row['size'] or 0), prev_cnt + 1)
             total = sum(sz for sz, _ in totals.values())
             current = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
             order = (comfy.STATUS_UNUSED, comfy.STATUS_AMBIGUOUS, comfy.STATUS_NO_WORKFLOWS,
@@ -2169,6 +2225,73 @@ class App:
         self.model_filter.set(opts.get(next_code, opts['all']))
         self.apply_filter()
 
+    @staticmethod
+    def model_rows(connection, search):
+        statement = 'SELECT id, name, path, status, size FROM models'
+        if search:
+            return connection.execute(
+                statement + " WHERE instr(lower(path || ' ' || name || ' ' || workflows), ?) > 0", (search,)).fetchall()
+        return connection.execute(statement).fetchall()
+
+    def model_entries(self, rows):
+        """(group, name, size, id) for each file on disk that passes the status filter."""
+        wanted = {lbl: c for c, lbl in model_filter_options()}.get(self.model_filter.get(), 'all')
+        entries = []
+        for row in rows:
+            status = comfy.normalize_status(row['status'])
+            # A missing reference has no file: its path is the workflow that named it.
+            if status == comfy.STATUS_MISSING or wanted not in ('all', status):
+                continue
+            group = (modelmap.family(row['name'], row['path']) if self.model_group_by == 'family'
+                     else modelmap.comfy_kind(row['name'], row['path']))
+            entries.append((group, row['name'], row['size'] or 0, row['id']))
+        return entries
+
+    def model_group_label(self, code):
+        return modelmap.family_label(code) if self.model_group_by == 'family' else modelmap.kind_label(code)
+
+    def render_model_map(self, rows):
+        entries = self.model_entries(rows)
+        tiles = modelmap.group_tiles(self.model_group_by, entries, self.model_group_label, pretty)
+        title = t('kind.chart_title')
+        members = [entry for entry in entries if entry[0] == self.model_group]
+        if self.model_group is not None and members:
+            codes = [tile['key'][1] for tile in tiles]
+            tiles = modelmap.model_tiles(
+                members, modelmap.color_for(self.model_group_by, self.model_group, codes), pretty)
+            title = t('kind.chart_group_title', group=self.model_group_label(self.model_group))
+            entries = members
+            self.model_back_button.pack(side='left', padx=(6, 0))
+        else:
+            self.model_back_button.pack_forget()
+        total = sum(entry[2] for entry in entries)
+        self.viz_chart.set_treemap(
+            title, tiles, right_text=t('chart.total_tag', total=pretty(total)) if total else '',
+            # This page also carries the disk scan header, so its map shrinks sooner.
+            height=110 if self.compact or modelmap.map_height(self.root) < 220 else 200,
+            on_click=self.on_model_map_click, empty_text=t('chart.no_data'))
+
+    def group_models_by(self, code):
+        self.model_group_by = code
+        self.viz_chart.clear()
+        self.choose_model_group(None)
+
+    def choose_model_group(self, group):
+        self.model_group = group
+        self.apply_filter()
+
+    def on_model_map_click(self, key):
+        what, value = key
+        if what == 'group':
+            self.choose_model_group(value)
+            return
+        for iid, row in self.rows.items():
+            if row['id'] == value:
+                self.table.selection_set(iid)
+                self.table.focus(iid)
+                self.table.see(iid)
+                break
+
     def toggle_verdict_filter(self, code):
         opts = dict(verdict_filter_options())
         current = {lbl: c for c, lbl in verdict_filter_options()}.get(self.verdict_filter.get(), 'all')
@@ -2267,6 +2390,8 @@ class App:
                     values.append(self.drive_display_name(row['path']))
                 else:
                     values.append(self.formatted(key, row[key]))
+            if self.mode == 'models':
+                values[0] = self.model_tick_text(row)
             iid = self.table.insert('', 'end', values=values, tags=tags)
             self.rows[iid] = row
         self.table.yview_moveto(vertical if preserve_scroll else 0)
@@ -2650,6 +2775,163 @@ class App:
             self.detail.set(t('detail.multi_selected', count=len(rows), size=pretty(sum(row['size'] for row in rows))))
         else:
             self.detail.set('' if self.rows else self.empty_text)
+        if self.mode == 'models':
+            self.update_model_actions()
+
+    @staticmethod
+    def can_tick_model(row):
+        return comfy.normalize_status(row['status']) == comfy.STATUS_UNUSED
+
+    def model_tick_text(self, row):
+        if not self.can_tick_model(row):
+            return f'\u2003 {row["name"]}'
+        mark = devpages.ON if row['path'] in self.model_checked else devpages.OFF
+        return f'{mark} {row["name"]}'
+
+    def ticked_models(self):
+        if not self.model_checked:
+            return []
+        return [row for row in self.models_db.execute('SELECT * FROM models ORDER BY size DESC')
+                if row['path'] in self.model_checked and self.can_tick_model(row)]
+
+    def update_model_actions(self):
+        rows = self.ticked_models()
+        self.recycle_button.configure(text=t('comfy.clean.button', count=len(rows),
+                                             size=pretty(sum(row['size'] for row in rows))))
+        idle = not self.job
+        self.recycle_button.state(['!disabled'] if rows and idle else ['disabled'])
+        self.model_select_button.state(['!disabled'] if idle else ['disabled'])
+        self.model_clear_button.state(['!disabled'] if rows and idle else ['disabled'])
+
+    def refresh_model_ticks(self):
+        for iid, row in self.rows.items():
+            values = list(self.table.item(iid, 'values'))
+            values[0] = self.model_tick_text(row)
+            self.table.item(iid, values=values)
+        self.update_model_actions()
+
+    def click_model_tick(self, event):
+        if (self.mode == 'models' and self.table.identify_region(event.x, event.y) == 'cell'
+                and self.table.identify_column(event.x) == '#1'):
+            self.toggle_model_tick(self.table.identify_row(event.y))
+
+    def toggle_model_tick(self, iid):
+        row = self.rows.get(iid)
+        if self.mode != 'models' or self.job or row is None or not self.can_tick_model(row):
+            return
+        self.model_checked ^= {row['path']}
+        self.refresh_model_ticks()
+
+    def select_unused_models(self):
+        """Tick every unused model the current search, filter and group show, on all pages."""
+        if self.mode != 'models' or self.job:
+            return
+        _, statement, values = self.query()
+        paths = [row['path'] for row in self.models_db.execute(statement, values) if self.can_tick_model(row)]
+        self.model_checked.update(paths)
+        self.refresh_model_ticks()
+        if not paths:
+            self.status.set(t('comfy.clean.none_unused'))
+
+    def clear_model_ticks(self):
+        self.model_checked.clear()
+        self.refresh_model_ticks()
+
+    def remove_ticked_models(self):
+        rows = [dict(row) for row in self.ticked_models()]
+        if self.job or self.closing or self.cleanup_active or not rows:
+            return
+        skipped = self.model_summary[3] if self.model_summary else 0
+        total = pretty(sum(row['size'] for row in rows))
+        warning = t('comfy.clean.warning')
+        if skipped:
+            warning += '\n' + t('comfy.clean.warning_skipped', count=skipped)
+        lines = [f'{pretty(row["size"]):>12}   {row["path"]}' for row in rows]
+        if devpages.confirm(self.root, lambda units: px(self.root, units), t('dialog.recycle_title'),
+                            t('comfy.clean.heading', count=len(rows), size=total), lines, warning,
+                            t('btn.confirm_move')):
+            self.recycle_models(rows, skipped)
+
+    def recycle_models(self, rows, accepted_issues):
+        if self.job or self.closing or self.cleanup_active:
+            return
+        hwnd = int(self.root.wm_frame(), 0)
+        model_roots, workflow_roots = list(self.model_roots), list(self.workflow_roots)
+        cleanup_report = devpages.CleanupReport('comfy', [row['path'] for row in rows])
+
+        def task():
+            errors = []
+            try:
+                cleanup_report.begin_space(row['path'] for row in rows)
+                removed, errors = comfyclean.recycle_unused(
+                    rows, model_roots, workflow_roots, hwnd, self.cancel, accepted_issues, cleanup_report,
+                    lambda current, count, path: self.report(current, count, 0, path))
+                cleanup_report.finish_space()
+                return removed, errors, cleanup_report
+            finally:
+                if not cleanup_report.save():
+                    errors.append(t('cleanup.report_save_error'))
+
+        self.model_cleanup = True
+        self.cleanup_started = time.monotonic()
+        self.cleanup_detail = t('comfy.clean.rechecking')
+        self.launch('cleanup', t('comfy.clean.rechecking'), task)
+        self.tick_scan()
+
+    def finish_model_cleanup(self, removed, errors, cleanup):
+        paths = {row['path'] for row in removed}
+        self.model_checked -= paths
+        if removed:
+            gone = {os.path.normcase(path) for path in paths}
+            self.forget_comfy_models(gone)
+            self.forget_ai_models(gone)
+        headline = t('status.cleanup_done', moved=len(removed), errors=len(errors))
+        self.status.set(headline + '\n' + cleanup.space_summary())
+        devpages.show_cleanup_report(
+            self.root, lambda units: px(self.root, units), headline, cleanup,
+            [f'{pretty(row["size"]):>12}   {row["name"]}' for row in removed], errors)
+        self.page = 0
+
+    def forget_comfy_models(self, paths):
+        """Take removed files out of the ComfyUI audit. paths are normcased files or model folders."""
+        ids = [(row['id'], row['path']) for row in self.models_db.execute(
+            'SELECT id, path, status FROM models') if comfy.normalize_status(row['status']) != comfy.STATUS_MISSING
+            and os.path.normcase(row['path']) in paths]
+        if not ids:
+            return
+        with self.models_db:
+            self.models_db.executemany('DELETE FROM models WHERE id=?', [(number,) for number, _ in ids])
+        self.model_checked -= {path for _, path in ids}
+        if self.model_summary:
+            self.model_summary = (self.model_summary[0] - len(ids), *self.model_summary[1:])
+            self.save_model_audit()
+
+    def forget_ai_models(self, paths):
+        """Take removed files out of the AI model list and its saved search."""
+        page = self.pages.get('ai')
+        if page is not None:
+            page.forget(paths)
+        when, data = devpages.load_cache('aimodels')
+        models = aimodels.load_inventory(data)
+        if models is not None:
+            kept = [model for model in models if os.path.normcase(model.path) not in paths]
+            if len(kept) != len(models):
+                aimodels.mark_duplicates(kept)
+                aipage.AiModels.save_inventory(kept, partial=devpages.cache_partial('aimodels'), when=when)
+
+    def save_model_audit(self, when=None):
+        record = self.index_directory / 'model-audit.json'
+        try:
+            if when is None:
+                when = json.loads(record.read_text(encoding='utf-8'))['time']
+        except (OSError, ValueError, KeyError, TypeError):
+            when = time.time()
+        try:
+            record.write_text(json.dumps(
+                {'time': when, 'summary': list(self.model_summary[:4]), 'models': self.model_roots,
+                 'workflows': self.workflow_roots}, ensure_ascii=False), encoding='utf-8')
+        except OSError:
+            pass
 
     def open_selection(self):
         rows = self.selection()
@@ -2967,6 +3249,7 @@ class App:
         if self.job:
             return
         self.model_roots, self.workflow_roots = models, workflows
+        self.model_checked.clear()
         self.model_filter.set(t('filter.models_all'))
         self.show('models')
 
