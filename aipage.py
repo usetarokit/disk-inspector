@@ -4,12 +4,15 @@ import os
 import subprocess
 import time
 import tkinter as tk
+from contextlib import nullcontext
+from pathlib import Path
 from tkinter import messagebox, ttk
 
 import aimodels
 import charts
+import engine
 import windows
-from devpages import (BG, INK, LEVELS, OFF, ON, Page, chip, confirm, load_cache, pretty, save_cache,
+from devpages import (BG, INK, LEVELS, OFF, ON, CleanupReport, Page, chip, confirm, load_cache, pretty, save_cache,
                       stamp, ui_font)
 from i18n import t
 
@@ -89,13 +92,17 @@ class AiModels(Page):
         self.tree.bind('<<TreeviewSelect>>', lambda _: self.describe())
         self.tree.bind('<Double-1>', lambda _: self.reveal())
         when, data = load_cache('aimodels')
-        if data:
+        if isinstance(data, dict) and data.get('version') == 2:
             self.loaded = True
-            for values in data:
+            models = []
+            for values in data.get('models', []):
                 try:
-                    self.add(aimodels.Model(**values))
+                    models.append(aimodels.Model(**values))
                 except TypeError:
                     continue
+            aimodels.mark_duplicates(models)
+            for model in models:
+                self.add(model)
             self.resort()
             self.status.set(t('ai.cached_status', when=stamp(when)))
         self.update_summary()
@@ -107,6 +114,8 @@ class AiModels(Page):
             self.start()
 
     def start(self):
+        if self.busy or self.app.closing:
+            return
         drives = [path for path, fixed in self.app.drive_list if fixed]
         self.found.clear()
         self.checked.clear()
@@ -119,7 +128,7 @@ class AiModels(Page):
 
         def task():
             aimodels.find(drives, self.cancel, emit, lambda text: self.events.put(('status', text)))
-            save_cache('aimodels', [model.to_json() for model in collected])
+            self.save_inventory(collected)
             total = sum(model.size for model in collected)
             self.events.put(('status', t('ai.found_status', count=len(collected), size=pretty(total), when=stamp(time.time()))))
 
@@ -131,6 +140,10 @@ class AiModels(Page):
         super().finished()
         self.find_button.state(['!disabled'])
         self.resort()
+
+    @staticmethod
+    def save_inventory(models):
+        save_cache('aimodels', {'version': 2, 'models': [model.to_json() for model in models]})
 
     def handle(self, event, value):
         if event == 'status':
@@ -146,9 +159,10 @@ class AiModels(Page):
                 self.checked.discard(iid)
                 self.tree.delete(iid)
         elif event == 'report':
-            freed, errors = value
-            save_cache('aimodels', [model.to_json() for model in self.found.values()])
-            self.status.set(t('ai.removed_status', freed=pretty(freed), errors=len(errors)))
+            recycled, removed, errors, cleanup = value
+            aimodels.mark_duplicates(list(self.found.values()))
+            self.status.set(t('ai.removed_status', recycled=pretty(recycled), removed=pretty(removed),
+                              errors=len(errors)) + '\n' + cleanup.space_summary())
             if errors:
                 messagebox.showinfo(t('ai.partial_remove_title'), '\n\n'.join(errors[:10]), parent=self.root)
 
@@ -295,34 +309,59 @@ class AiModels(Page):
 
     def delete(self):
         chosen = [(iid, self.found[iid]) for iid in self.checked if iid in self.found]
-        if not chosen or self.busy:
+        if not chosen or self.busy or self.app.job or self.app.cleanup_active:
             return
         total = sum(model.size for _, model in chosen)
-        lines = [f'{pretty(model.size):>10}  {model.source:<12} {model.name}' for _, model in chosen]
+        lines = []
+        for _, model in chosen:
+            action = t('cleanup.permanent' if model.remove == 'ollama' else 'cleanup.to_recycle')
+            estimate = t('cleanup.estimated_size', size=pretty(model.size))
+            lines.append(f'{model.source} · {model.name} · {estimate} · {action}\n    {model.path}')
         warning = t('ai.confirm_warning')
         if not confirm(self.root, self.px, t('ai.confirm_title'),
                        t('ai.confirm_heading', count=len(chosen), size=pretty(total)),
                        lines, warning, t('ai.confirm_action')):
             return
         hwnd = int(self.root.wm_frame(), 0)
+        inventory = self.found.copy()
+        groups = {key: copies for key, copies in aimodels.duplicate_groups(inventory.values()).items()
+                  if len({tuple(copy.file_id) for copy in copies}) > 1}
+        selected = {os.path.normcase(model.path) for _, model in chosen}
+        cleanup = CleanupReport('ai', [model.path for _, model in chosen])
 
         def task():
-            errors, freed = [], 0
+            errors, recycled, removed = [], 0, 0
+            cleanup.begin_space(model.path for _, model in chosen)
             for index, (iid, model) in enumerate(chosen):
                 if self.cancel.is_set():
                     break
+                cleanup.start(index)
                 self.events.put(('status', t('ai.removing', current=index + 1, total=len(chosen), name=model.name)))
                 try:
                     if model.remove == 'ollama':
                         aimodels.remove_ollama(model)
+                        removed += model.size
                     else:
-                        windows.recycle(model.path, hwnd)
-                    freed += model.size
+                        key = (Path(model.path).name.casefold(), model.size, model.digest)
+                        copies = groups.get(key, ())
+                        verification = (aimodels.verified_removal(model, copies, selected, self.cancel)
+                                        if copies else nullcontext())
+                        with verification:
+                            windows.recycle(model.path, hwnd)
+                        recycled += model.size
+                    inventory.pop(iid)
+                    cleanup.finish(index, model.size, ())
                     self.events.put(('removed', (iid, True)))
-                except OSError as error:
-                    errors.append(f'{model.name}\n{error}')
+                except engine.Cancelled:
+                    break
+                except (OSError, subprocess.SubprocessError) as error:
+                    detail = f'{model.name}\n{error}'
+                    errors.append(detail)
+                    cleanup.finish(index, 0, (detail,))
                     self.events.put(('removed', (iid, False)))
-            self.events.put(('report', (freed, errors)))
+            self.save_inventory(inventory.values())
+            cleanup.finish_space()
+            self.events.put(('report', (recycled, removed, errors, cleanup)))
 
-        if self.run(task):
+        if not self.app.job and self.run(task, cleanup=cleanup):
             self.delete_button.state(['disabled'])

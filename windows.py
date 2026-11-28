@@ -63,6 +63,13 @@ def drives():
             for kind in [kernel.GetDriveTypeW(ct.c_wchar_p(root))] if kind in (2, 3)]
 
 
+def volume_root(path):
+    buffer = ct.create_unicode_buffer(32768)
+    if ct.windll.kernel32.GetVolumePathNameW(ct.c_wchar_p(os.path.abspath(path)), buffer, len(buffer)):
+        return buffer.value
+    return None
+
+
 def volume_label(root):
     """Return the volume label of a drive root (e.g. 'Windows'), or '' if none/unreadable."""
     try:

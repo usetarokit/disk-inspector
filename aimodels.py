@@ -11,11 +11,13 @@ import shutil
 import stat
 import subprocess
 from collections import defaultdict
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import comfy
-from cleaners import NO_WINDOW, unsafe
+import engine
+from cleaners import NO_WINDOW, cleanup_identity, locked_path, unsafe
 from i18n import t
 from projects import folder_size
 from verdict import comfy_category_label
@@ -36,6 +38,8 @@ class Model:
     note: str = ''
     duplicate_of: str = ''
     extra: dict = field(default_factory=dict)
+    digest: str = ''
+    file_id: tuple = ()
 
     def to_json(self):
         return asdict(self)
@@ -225,7 +229,7 @@ def torch_hub(cancel, emit):
 
 
 def find(drives, cancel, emit, progress, image_roots=None):
-    """Emit every model found. Duplicates (same file name and size) are marked at the end."""
+    """Emit every model found, verifying candidate duplicate files by full hash."""
     found = []
 
     def keep(model):
@@ -242,17 +246,94 @@ def find(drives, cancel, emit, progress, image_roots=None):
             break
         progress(t('ai.searching', label=label))
         step()
+    # Overlapping search roots can inventory the same file more than once.
+    unique_models = {}
+    for model in found:
+        key = (model.remove, os.path.normcase(os.path.abspath(model.path)))
+        unique_models.setdefault(key, model)
+    found = list(unique_models.values())
     groups = defaultdict(list)
     for model in found:
         if model.remove == 'recycle' and os.path.isfile(model.path):
             groups[(Path(model.path).name.lower(), model.size)].append(model)
-    for copies in groups.values():
-        if len(copies) > 1:
-            copies.sort(key=lambda model: model.mtime)
-            for copy in copies[1:]:
-                copy.duplicate_of = copies[0].path
+    try:
+        for copies in groups.values():
+            if len(copies) < 2:
+                continue
+            for model in copies:
+                if cancel.is_set():
+                    raise engine.Cancelled
+                progress(t('ai.hashing', name=model.name))
+                try:
+                    model.digest, model.file_id = file_digest(model, cancel)
+                except OSError:
+                    continue
+    except engine.Cancelled:
+        pass
+    mark_duplicates(found)
     for model in found:
         emit(model)
+
+
+def file_digest(model, cancel):
+    meta = engine.checked_stat(model.path, parents=True)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_size != model.size:
+        raise OSError(t('engine.err.changed_since_scan'))
+    size, mtime, ctime = engine.snapshot(meta)
+    row = {'path': model.path, 'size': size, 'mtime': mtime, 'ctime': ctime}
+    digest, identity, _ = engine.fingerprint(row, cancel, True)
+    if meta.st_ino and identity != (meta.st_dev, meta.st_ino):
+        raise OSError(t('engine.err.replaced_during_compare'))
+    return f'{engine.fingerprint_algorithm()}:{digest}', identity
+
+
+def duplicate_groups(models):
+    groups = defaultdict(list)
+    for model in models:
+        if model.remove == 'recycle' and model.digest and model.file_id:
+            groups[(Path(model.path).name.casefold(), model.size, model.digest)].append(model)
+    return groups
+
+
+def mark_duplicates(models):
+    for model in models:
+        model.duplicate_of = ''
+    for copies in duplicate_groups(models).values():
+        copies.sort(key=lambda model: (model.mtime, os.path.normcase(model.path)))
+        identities = {tuple(copies[0].file_id)}
+        for copy in copies[1:]:
+            if tuple(copy.file_id) not in identities:
+                copy.duplicate_of = copies[0].path
+                identities.add(tuple(copy.file_id))
+
+
+@contextmanager
+def verified_removal(model, copies, selected, cancel):
+    """Keep a separate, verified copy open while the selected model is recycled."""
+    before = engine.checked_stat(model.path, parents=True)
+    digest, identity = file_digest(model, cancel)
+    if digest != model.digest:
+        raise OSError(t('engine.err.changed_since_scan'))
+    for copy in copies:
+        if os.path.normcase(copy.path) in selected or tuple(copy.file_id) == identity:
+            continue
+        with ExitStack() as stack:
+            try:
+                meta = engine.checked_stat(copy.path, parents=True)
+                stack.enter_context(locked_path(copy.path, cleanup_identity(copy.path, meta)))
+                kept_digest, kept_identity = file_digest(copy, cancel)
+            except OSError:
+                continue
+            if kept_digest == digest and kept_identity != identity:
+                current = engine.checked_stat(model.path, parents=True)
+                if (engine.snapshot(current) != engine.snapshot(before)
+                        or (current.st_dev, current.st_ino) != identity):
+                    raise OSError(t('engine.err.changed_since_scan'))
+                if cancel.is_set():
+                    raise engine.Cancelled
+                yield
+                return
+    raise OSError(t('dialog.err_keep_one_copy'))
 
 
 def remove_ollama(model):

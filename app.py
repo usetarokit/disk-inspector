@@ -5,6 +5,7 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -38,7 +39,7 @@ BG, PANEL, LINE = '#f7f5f9', '#ffffff', '#ded8e5'
 NAV, NAV_HOVER, ACCENT = '#302639', '#493955', '#694b88'
 INK, MUTED, PALE = '#30263b', '#685e72', '#efe8f6'
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
@@ -325,7 +326,8 @@ class App:
         self.index_directory = Path(index_directory)
         self.database = None
         self.db = None
-        self.live_db = None
+        self.pending_database = None
+        self.session_scan = None
         self.models_database = self.index_directory / 'model-audit.sqlite'
         self.models_db = engine.connect(self.models_database)
         self.models_db.execute(comfy.SCHEMA)
@@ -349,6 +351,7 @@ class App:
         self.job = None
         self.worker = None
         self.closing = False
+        self.close_prompt = False
         self.mode = 'overview'
         self.active_page = 'quick'
         self.page = 0
@@ -857,7 +860,7 @@ class App:
 
     @property
     def result_db(self):
-        return self.live_db if self.job == 'scan' else self.db
+        return None if self.job == 'scan' else self.db
 
     def launch(self, name, status, task):
         if self.job:
@@ -881,7 +884,7 @@ class App:
             except Exception as error:
                 self.events.put(('error', str(error)))
 
-        self.worker = threading.Thread(target=run, daemon=True)
+        self.worker = threading.Thread(target=run, daemon=name != 'cleanup')
         self.worker.start()
 
     def start_scan(self):
@@ -901,8 +904,9 @@ class App:
         fd, destination = tempfile.mkstemp(prefix='scan-', suffix='.sqlite', dir=self.index_directory)
         os.close(fd)
         self.pending_database = Path(destination)
+        choice = 'all' if scope == scope_all() else 'custom' if scope == scope_custom() else scope
+        self.pending_scope = choice, self.selected_folder
         self.scan_started = time.monotonic()
-        self.last_live_refresh = 0
         self.scan_method = t('status.preparing_scan')
         fast = self.fast_scan.get()
         self.folder = None
@@ -923,7 +927,7 @@ class App:
             connection = engine.connect(destination)
             try:
                 result = engine.scan(connection, roots, self.cancel, self.report, (self.index_directory,),
-                                     live=True, fast=fast, stage=stage)
+                                     fast=fast, stage=stage)
                 return *result, self.cancel.is_set(), ', '.join(roots), methods
             finally:
                 connection.close()
@@ -1002,12 +1006,14 @@ class App:
                         self.auto_compare_growth()
                 continue
             if event == 'db_upgraded':
-                if self.database == value and not self.job:
+                if self.database == value:
                     self.viz_cache = None
                     self.page_count = (None, None)
-                    self.update_cards()
-                    if self.active_page not in PAGE_KEYS:
-                        self.refresh(preserve_scroll=True)
+                    self.plan_info = None
+                    if not self.job:
+                        self.update_cards()
+                        if self.active_page not in PAGE_KEYS:
+                            self.refresh(preserve_scroll=True)
                 continue
             if event == 'scan_stage':
                 root, message, selected = value
@@ -1033,13 +1039,9 @@ class App:
                     self.status.set(t('status.plan_progress', current=first, total=second, reclaimed=pretty(third), path=path))
             else:
                 self.finished(event, value)
-        if self.closing and (self.worker is None or not self.worker.is_alive()):
-            if self.live_db is not None:
-                self.live_db.close()
-            if self.db is not None:
-                self.db.close()
-            self.models_db.close()
-            self.root.destroy()
+        if (self.closing and (self.worker is None or not self.worker.is_alive())
+                and not any(page.busy for page in self.pages.values())):
+            self.destroy()
         else:
             self.root.after(80, self.poll)
 
@@ -1050,35 +1052,17 @@ class App:
         self.scan_button.state(['!disabled'])
         if job == 'scan':
             self.fast_check.state(['!disabled'])
-            if self.live_db is not None:
-                self.live_db.close()
-                self.live_db = None
-            if event == 'done':
-                if self.db is not None:
-                    self.db.close()
-                    remove_database(self.database)
-                self.database = self.pending_database
-                self.db = engine.connect(self.database)
-                self.db.execute('PRAGMA journal_mode=WAL')
-                self.count, self.total, self.skipped, stopped, scope, methods = value
-                self.dupe_summary, self.dupe_issues = None, []
-                self.baseline_info = self.plan_info = None
-                self.growth_selected_path = None
-                self.scan_date, self.partial = time.time_ns(), stopped
-                label = t('status.scan_stopped') if stopped else t('status.scan_done')
-                elapsed = time.monotonic() - self.scan_started
-                modes = ' ｜ '.join(f'{root} {method}' for root, method in methods.items()) or scope
-                self.status.set(t('status.scan_summary', label=label, elapsed=elapsed, skipped=self.skipped, modes=modes))
-                self.scan_scope = scope
-                self.remember_scan()
-                if not self.partial:
-                    self.schedule_auto_baseline(self.database, self.scan_date)
-                    if self.mode == 'growth':
-                        self.root.after(80, self.auto_compare_growth)
-            else:
-                remove_database(self.pending_database)
-                self.folder = None
-                self.show(self.mode)
+            try:
+                if event == 'done':
+                    self.finish_scan(self.pending_database, value)
+                    if self.database == self.pending_database:
+                        self.pending_database = None
+            except (OSError, sqlite3.Error) as error:
+                event, value = 'error', str(error)
+            finally:
+                if self.pending_database is not None:
+                    remove_database(self.pending_database)
+                    self.pending_database = None
         elif job == 'compare' and event == 'done':
             self.dupe_summary = value[:4]
             self.dupe_issues = value[4]
@@ -1109,14 +1093,15 @@ class App:
             self.status.set(t('status.models_done', models=value[0], workflows=value[1], missing=value[2], skipped=value[3]))
             self.page = 0
         elif job == 'cleanup' and event == 'done':
-            moved, removed_bytes, errors = value
+            moved, removed_bytes, errors, cleanup = value
             self.count -= moved
             self.total -= removed_bytes
             if moved:
                 self.dupe_summary, self.dupe_issues = None, []
                 self.plan_info = self.baseline_info = None
             self.update_scope()
-            self.status.set(t('status.cleanup_done', moved=moved, errors=len(errors)))
+            self.status.set(t('status.cleanup_done', moved=moved, errors=len(errors))
+                            + '\n' + cleanup.space_summary())
             if errors:
                 messagebox.showinfo(t('dialog.unmoved_files'), '\n\n'.join(errors[:8]), parent=self.root)
             self.page = 0
@@ -1128,25 +1113,59 @@ class App:
         self.update_cards()
         self.refresh()
 
-    def remember_scan(self):
-        choice = self.scope.get()
-        choice_code = 'all' if choice == scope_all() else 'custom' if choice == scope_custom() else choice
-        meta = {'database': self.database.name, 'count': self.count, 'total': self.total, 'skipped': self.skipped,
-                'date': self.scan_date, 'partial': self.partial, 'scope': getattr(self, 'scan_scope', ''),
-                'choice': choice_code, 'folder': self.selected_folder}
+    def finish_scan(self, database, value):
+        count, total, skipped, stopped, scope, methods = value
+        if stopped and (not count or not messagebox.askyesno(
+                t('status.scan_partial_title'), t('status.scan_partial_prompt'),
+                default=messagebox.NO, parent=self.root)):
+            self.status.set(t('status.scan_kept') if self.db is not None else t('status.cancelled'))
+            return
+        captured = time.time_ns()
+        choice, folder = self.pending_scope
+        connection = engine.connect(database.as_uri() + '?mode=rw')
         try:
-            (self.index_directory / 'last-scan.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
-        except OSError:
-            pass
+            connection.execute('SELECT 1 FROM files LIMIT 1').fetchone()
+            if not stopped:
+                previous = read_scan_metadata(self.index_directory)
+                meta = {'database': database.name, 'count': count, 'total': total, 'skipped': skipped,
+                        'date': captured, 'partial': False, 'scope': scope, 'choice': choice, 'folder': folder}
+                write_scan_metadata(self.index_directory, meta)
+        except (OSError, sqlite3.Error):
+            connection.close()
+            raise
+
+        if self.db is not None:
+            self.db.close()
+        if self.session_scan is not None:
+            remove_database(self.session_scan)
+        self.database, self.db = database, connection
+        self.session_scan = database if stopped else None
+        self.count, self.total, self.skipped = count, total, skipped
+        self.dupe_summary, self.dupe_issues = None, []
+        self.baseline_info = self.plan_info = None
+        self.growth_selected_path = None
+        self.scan_date, self.partial, self.scan_scope = captured, stopped, scope
+        label = t('status.scan_stopped') if stopped else t('status.scan_done')
+        elapsed = time.monotonic() - self.scan_started
+        modes = ' ｜ '.join(f'{root} {method}' for root, method in methods.items()) or scope
+        self.status.set(t('status.scan_summary', label=label, elapsed=elapsed, skipped=skipped, modes=modes))
+        if not stopped:
+            if previous and previous['database'] != database.name:
+                remove_database(self.index_directory / previous['database'])
+            self.schedule_auto_baseline(database, captured)
+            if self.mode == 'growth':
+                self.root.after(80, self.auto_compare_growth)
 
     def restore_scan(self):
         """Show the previous scan right away; a new scan only starts when the user asks."""
         try:
-            meta = json.loads((self.index_directory / 'last-scan.json').read_text(encoding='utf-8'))
+            meta = read_scan_metadata(self.index_directory)
+            if meta is None:
+                return
             database = self.index_directory / meta['database']
             if not database.is_file():
                 return
-            connection = engine.connect(database)
+            connection = engine.connect(database.as_uri() + '?mode=rw')
         except (OSError, ValueError, KeyError, sqlite3.Error):
             return
         try:
@@ -1225,16 +1244,45 @@ class App:
         threading.Thread(target=work, daemon=True).start()
         self.metrics[3].set(pretty(self.dupe_summary[2]) if self.dupe_summary else '—')
 
+    @property
+    def cleanup_active(self):
+        return self.job == 'cleanup' or any(page.busy and page.cleanup_running for page in self.pages.values())
+
     def close(self):
-        if self.job:
+        if self.closing or self.close_prompt:
+            return
+        if not self.job and not any(page.busy for page in self.pages.values()):
+            self.destroy()
+            return
+        wait = False
+        if self.cleanup_active:
+            self.close_prompt = True
+            try:
+                wait = messagebox.askyesnocancel(t('cleanup.close_title'), t('cleanup.close_prompt'),
+                                                 default=messagebox.CANCEL, parent=self.root)
+            finally:
+                self.close_prompt = False
+            if wait is None:
+                return
+        self.closing = True
+        self.status.set(t('cleanup.close_waiting'))
+        if self.job != 'cleanup' or not wait:
             self.cancel.set()
-            self.closing = True
-            self.root.withdraw()
-        else:
-            if self.db is not None:
-                self.db.close()
-            self.models_db.close()
-            self.root.destroy()
+        for page in self.pages.values():
+            if page.busy:
+                page.status.set(t('cleanup.close_waiting'))
+                if not page.cleanup_running or not wait:
+                    page.cancel.set()
+        self.root.attributes('-disabled', True)
+
+    def destroy(self):
+        if self.db is not None:
+            self.db.close()
+        for database in (self.pending_database, self.session_scan):
+            if database is not None:
+                remove_database(database)
+        self.models_db.close()
+        self.root.destroy()
 
     def minimum(self, quiet=False, variable=None):
         try:
@@ -1669,28 +1717,13 @@ class App:
         columns, statement, values = self.query()
         chart_data = []
         rows = []
-        live = self.job == 'scan' and self.mode != 'models'
-        if connection is not None and not live and self.mode != 'models':
+        if connection is not None and self.mode != 'models':
             self.load_view(columns, statement, values, preserve_scroll)
             return
         if connection is not None:
-            if live:
-                deadline = time.monotonic() + (0.06 if preserve_scroll else 0.2)
-                connection.set_progress_handler(lambda: time.monotonic() >= deadline, 4000)
-            try:
-                rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, self.page * PAGE)).fetchall()
-                if self.mode == 'overview':
-                    chart_data = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 24', (self.folder,)).fetchall()
-            except sqlite3.OperationalError as error:
-                if not live or error.sqlite_errorcode not in (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-                    raise
-                if preserve_scroll:
-                    return
-            finally:
-                if live:
-                    connection.set_progress_handler(None, 0)
+            rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, self.page * PAGE)).fetchall()
         self.render_view(columns, rows, chart_data, preserve_scroll,
-                         self.page_label(connection, statement, values, live=live) if rows or self.page else '')
+                         self.page_label(connection, statement, values) if connection is not None and (rows or self.page) else '')
         if self.mode == 'models':
             viz_payload = self.compute_viz(self.models_db, 'models', self.viz_context('models'))
             self.render_viz('models', viz_payload)
@@ -2925,8 +2958,11 @@ class App:
         dialog.minsize(*fit_window(dialog, 600, 300))
         panel = ttk.Frame(dialog, padding=16)
         panel.pack(fill='both', expand=True)
-        ttk.Label(panel, font=(ui_font(), 13, 'bold'), text=t('dialog.recycle_heading', count=len(rows), size=pretty(sum(row['size'] for row in rows)))).pack(anchor='w')
+        estimate = t('cleanup.estimated_size', size=pretty(sum(row['size'] for row in rows)))
+        ttk.Label(panel, font=(ui_font(), 13, 'bold'),
+                  text=t('dialog.recycle_heading', count=len(rows), size=estimate)).pack(anchor='w')
         ttk.Label(panel, text=t('dialog.recycle_warning'), wraplength=width - px(dialog, 48)).pack(anchor='w', pady=(5, 10))
+        ttk.Label(panel, text=t('cleanup.to_recycle')).pack(anchor='w')
         footer = ttk.Frame(panel)
         footer.pack(side='bottom', fill='x', pady=(10, 0))
 
@@ -2952,11 +2988,12 @@ class App:
         dialog.grab_set()
 
     def cleanup(self, rows):
-        if self.job or self.db is None:
+        if self.job or self.cleanup_active or self.closing or self.db is None:
             return
         selected_ids = {row['id'] for row in rows}
         hwnd = int(self.root.wm_frame(), 0)
         disk_path = self.database
+        cleanup_report = devpages.CleanupReport('files', [row['path'] for row in rows])
 
         def task():
             connection = engine.connect(disk_path)
@@ -2965,11 +3002,13 @@ class App:
             removed = []
             errors = []
             try:
+                cleanup_report.begin_space(row['path'] for row in rows)
                 for index, row in enumerate(rows):
                     if self.cancel.is_set():
                         errors.extend(t('dialog.stopped_suffix', path=entry['path']) for entry in rows[index:])
                         break
                     path = row['path']
+                    cleanup_report.start(index)
                     self.report(index + 1, len(rows), 0, path)
                     try:
                         meta = engine.checked_file(row)
@@ -2999,8 +3038,11 @@ class App:
                             raise engine.Cancelled
                         windows.recycle(path, hwnd)
                         removed.append(row)
+                        cleanup_report.finish(index, row['size'], ())
                     except OSError as error:
-                        errors.append(f'{path}\n{error}')
+                        detail = f'{path}\n{error}'
+                        errors.append(detail)
+                        cleanup_report.finish(index, 0, (detail,))
                     except engine.Cancelled:
                         errors.extend(t('dialog.stopped_suffix', path=entry['path']) for entry in rows[index:])
                         break
@@ -3018,9 +3060,12 @@ class App:
                         connection.execute('DELETE FROM duplicates')
                         connection.execute('DELETE FROM plan')
                         connection.execute('DELETE FROM growth')
-                return len(removed), sum(row['size'] for row in removed), errors
+                cleanup_report.finish_space()
+                return len(removed), sum(row['size'] for row in removed), errors, cleanup_report
             finally:
                 connection.close()
+                if not cleanup_report.save():
+                    errors.append(t('cleanup.report_save_error'))
 
         self.launch('cleanup', t('status.rechecking_files'), task)
 
@@ -3030,20 +3075,33 @@ def remove_database(path):
         try:
             Path(str(path) + suffix).unlink(missing_ok=True)
         except OSError:
-            pass
+            return
 
 
-def clean_index_directory(directory):
-    """Remove scan databases left by interrupted scans; keep the one the last scan points to."""
-    keep = None
+def read_scan_metadata(directory):
     try:
-        keep = json.loads((directory / 'last-scan.json').read_text(encoding='utf-8')).get('database')
-    except (OSError, ValueError, AttributeError):
+        meta = json.loads((directory / 'last-scan.json').read_text(encoding='utf-8'))
+        if (re.fullmatch(r'scan-[a-zA-Z0-9_-]+\.sqlite', meta['database'])
+                and all(type(meta[key]) is int for key in ('count', 'total', 'skipped', 'date'))):
+            return meta
+    except (OSError, ValueError, KeyError, TypeError):
         pass
-    for path in directory.glob('scan-*.sqlite'):
-        if path.name != keep:
+    return None
+
+
+def write_scan_metadata(directory, meta):
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory, delete=False) as stream:
+            pending = Path(stream.name)
+            json.dump(meta, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, directory / 'last-scan.json')
+    finally:
+        if pending is not None:
             try:
-                remove_database(path)
+                pending.unlink(missing_ok=True)
             except OSError:
                 pass
 
@@ -3067,12 +3125,21 @@ def _parse_startup_args(argv):
 def main():
     if sys.platform != 'win32':
         raise SystemExit(t('app.win_only'))
+    if sys.argv[1:] == ['--smoke-test']:
+        assert engine.fingerprint_algorithm() == 'blake3'
+        for code in i18n.SUPPORTED_CODES:
+            with i18n.resource_path('locales', f'{code}.json').open(encoding='utf-8') as stream:
+                assert json.load(stream)
+        assert i18n.resource_path('assets', 'disk-inspector.png').is_file()
+        root = tk.Tk()
+        root.withdraw()
+        root.destroy()
+        return
     start_page, start_scope = _parse_startup_args(sys.argv[1:])
     windows.enable_dpi_awareness()
     root = tk.Tk()
     root.tk.call('tk', 'scaling', windows.system_dpi() / 72)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    clean_index_directory(DATA_DIR)
     launch_with_splash(root, DATA_DIR, start_page=start_page, start_scope=start_scope)
     root.mainloop()
 

@@ -31,7 +31,7 @@ REPARSE = 0x400
 OFFLINE_OR_RECALL = 0x1000 | 0x40000 | 0x400000
 SAMPLE = 256 * 1024
 BLOCK = 4 * 1024 * 1024
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 TABLES_SCHEMA = """
 CREATE TABLE files (
     id INTEGER PRIMARY KEY, path TEXT, folder TEXT, name TEXT, ext TEXT,
@@ -362,9 +362,9 @@ def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed
         on_batch(*item)
 
 
-def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast=False, stage=None):
+def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stage=None):
     connection.execute('PRAGMA journal_mode=WAL')
-    connection.execute('PRAGMA synchronous=OFF')
+    connection.execute('PRAGMA synchronous=FULL')
     connection.execute('PRAGMA temp_store=MEMORY')
     connection.execute('PRAGMA cache_size=-65536')
     connection.executescript(TABLES_SCHEMA)
@@ -539,7 +539,6 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, live=False, fast
             ((path, folder_parent[path], sz, cnt) for path, (sz, cnt) in totals.items()),
         )
     connection.executescript(INDEXES_SCHEMA)
-    connection.execute('PRAGMA synchronous=NORMAL')
     connection.commit()
     return count, total, skipped
 
@@ -561,7 +560,13 @@ def _new_hasher(full):
     return hashlib.sha256()
 
 
+def fingerprint_algorithm():
+    return 'blake3' if _blake3 is not None else 'sha256'
+
+
 def fingerprint(row, cancel, full):
+    if cancel.is_set():
+        raise Cancelled
     meta = checked_file(row)
     identity = (meta.st_dev, meta.st_ino)
     digest = _new_hasher(full)
@@ -917,66 +922,100 @@ class _FileMeta:
 
 
 def upgrade_game_classification(db_path, cancel=None):
-    """Backfill 'game' category and refined titles on older scan databases in-place."""
+    """Backfill games and repair shader classifications on older scan indexes."""
     connection = sqlite3.connect(db_path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute('PRAGMA trusted_schema=OFF')
     if cancel is not None:
         connection.set_progress_handler(cancel, 10_000)
     try:
-        if connection.execute('PRAGMA user_version').fetchone()[0] >= SCHEMA_VERSION:
+        current_ver = connection.execute('PRAGMA user_version').fetchone()[0]
+        if current_ver >= SCHEMA_VERSION:
             return 0
         policy = Policy()
-        hints = verdict.GAME_PATH_HINTS
-        matched_folders = []
-        for row in connection.execute('SELECT path FROM folders'):
-            if cancel is not None and cancel():
-                return 0
-            path = row['path']
-            lower = path.lower()
-            if not any(hint in lower for hint in hints):
-                continue
-            info = policy.folder(path)
-            if 'game' in info and 'cache' not in info and 'hf' not in info and not info.get('ollama'):
-                matched_folders.append((normal(path), path))
-        matched_folders.sort(key=lambda pair: len(pair[0]))
-        kept_norms = []
-        minimal_roots = []
-        for norm_path, orig_path in matched_folders:
-            if not any(within(norm_path, prev) for prev in kept_norms):
-                kept_norms.append(norm_path)
-                minimal_roots.append(orig_path)
-
-        candidates = {}
         cols = 'id, path, folder, name, ext, kind, what, advice, reason, size, mtime'
-        for root in minimal_roots:
-            if cancel is not None and cancel():
-                return 0
-            prefix = root.rstrip(os.sep) + os.sep
-            upper = prefix[:-1] + chr(ord(os.sep) + 1)
-            for row in connection.execute(f'SELECT {cols} FROM files WHERE path >= ? AND path < ?', (prefix, upper)):
-                candidates[row['id']] = row
-        if verdict.GAME_EXT:
-            placeholders = ','.join('?' for _ in verdict.GAME_EXT)
-            for row in connection.execute(
-                f'SELECT {cols} FROM files WHERE ext IN ({placeholders})', tuple(verdict.GAME_EXT)
-            ):
-                candidates[row['id']] = row
+        updates_by_id = {}
 
-        updates = []
-        for row in candidates.values():
+        if current_ver < 3:
+            hints = verdict.GAME_PATH_HINTS
+            matched_folders = []
+            for row in connection.execute('SELECT path FROM folders'):
+                if cancel is not None and cancel():
+                    return 0
+                path = row['path']
+                lower = path.lower()
+                if not any(hint in lower for hint in hints):
+                    continue
+                info = policy.folder(path)
+                if 'game' in info and 'cache' not in info and 'hf' not in info and not info.get('ollama'):
+                    matched_folders.append((normal(path), path))
+            matched_folders.sort(key=lambda pair: len(pair[0]))
+            kept_norms = []
+            minimal_roots = []
+            for norm_path, orig_path in matched_folders:
+                if not any(within(norm_path, prev) for prev in kept_norms):
+                    kept_norms.append(norm_path)
+                    minimal_roots.append(orig_path)
+
+            candidates = {}
+            for root in minimal_roots:
+                if cancel is not None and cancel():
+                    return 0
+                prefix = root.rstrip(os.sep) + os.sep
+                upper = prefix[:-1] + chr(ord(os.sep) + 1)
+                for row in connection.execute(f'SELECT {cols} FROM files WHERE path >= ? AND path < ?', (prefix, upper)):
+                    candidates[row['id']] = row
+            if verdict.GAME_EXT:
+                placeholders = ','.join('?' for _ in verdict.GAME_EXT)
+                for row in connection.execute(
+                    f'SELECT {cols} FROM files WHERE ext IN ({placeholders})', tuple(verdict.GAME_EXT)
+                ):
+                    candidates[row['id']] = row
+
+            for row in candidates.values():
+                if cancel is not None and cancel():
+                    return 0
+                meta = _FileMeta(row['size'], (row['mtime'] or 0) / 1e9)
+                kind, advice, reason, what = policy.classify(row['path'], meta, row['folder'], row['name'], row['ext'])
+                if kind == 'game' and (kind, advice, reason, what) != (row['kind'], row['advice'], row['reason'], row['what']):
+                    updates_by_id[row['id']] = (kind, advice, reason, what, row['id'])
+
+        shader_updated = False
+        roots = {normal(path) for path in cleaners.configured_paths(cleaners.BY_KEY['shader_cache'])}
+        if not roots:
+            return 0  # Retry when the profile configuration is available.
+        prefixes = tuple(root.rstrip(os.sep) + os.sep for root in roots)
+
+        def in_shader_cache(path):
+            location = normal(path)
+            return location in roots or location.startswith(prefixes)
+
+        connection.create_function('in_shader_cache', 1, in_shader_cache, deterministic=True)
+        for row in connection.execute(f'SELECT {cols} FROM files WHERE in_shader_cache(path)'):
             if cancel is not None and cancel():
                 return 0
             meta = _FileMeta(row['size'], (row['mtime'] or 0) / 1e9)
             kind, advice, reason, what = policy.classify(row['path'], meta, row['folder'], row['name'], row['ext'])
-            if kind == 'game' and (kind, advice, reason, what) != (row['kind'], row['advice'], row['reason'], row['what']):
-                updates.append((kind, advice, reason, what, row['id']))
+            if (kind, advice, reason, what) != (row['kind'], row['advice'], row['reason'], row['what']):
+                updates_by_id[row['id']] = (kind, advice, reason, what, row['id'])
+                shader_updated = True
 
+        all_updates = list(updates_by_id.values())
         with connection:
-            if updates:
-                connection.executemany('UPDATE files SET kind=?, advice=?, reason=?, what=? WHERE id=?', updates)
+            connection.execute('BEGIN IMMEDIATE')
+            if ((cancel is not None and cancel())
+                    or connection.execute('PRAGMA user_version').fetchone()[0] != current_ver):
+                return 0
+            if all_updates:
+                connection.executemany('UPDATE files SET kind=?, advice=?, reason=?, what=? WHERE id=?', all_updates)
+            if shader_updated:
+                connection.execute('DELETE FROM plan')
+            if cancel is not None and cancel():
+                raise Cancelled
             connection.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
-        return len(updates)
+        return len(all_updates)
+    except Cancelled:
+        return 0
     except sqlite3.OperationalError:
         if cancel is not None and cancel():
             return 0

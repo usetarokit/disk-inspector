@@ -1,8 +1,7 @@
 """Known Windows, browser, developer-tool and AI caches.
 
-Each target can be measured on its own, without a full disk scan, and cleaned with
-the tool's own command when one exists. Only the contents of a cache folder are
-removed; the folder itself stays so the owning program keeps working.
+Each target can be measured on its own, without a full disk scan. Automatic
+cleanup removes files from a confirmed snapshot and preserves each cache root.
 """
 
 import ctypes as ct
@@ -13,8 +12,11 @@ import stat
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as wt
 from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
 
 from i18n import t
 
@@ -64,9 +66,8 @@ class Target:
         if self.safety == INFO:
             return t('cleaners.method.manual')
         age = t('cleaners.method.age_suffix', days=self.min_age_days) if self.min_age_days else ''
-        if self.command:
-            fallback = '' if self.command_only else t('cleaners.method.cmd_fallback')
-            return t('cleaners.method.run_cmd', cmd=' '.join(self.command), fallback=fallback)
+        if self.command_only:
+            return t('cleaners.method.manual')
         return t('cleaners.method.delete_contents', age=age)
 
 
@@ -105,7 +106,8 @@ CATALOG = (
     Target('wu_download', 'windows', (rf'{W}\SoftwareDistribution\Download',), SAFE, min_age_days=10, admin=True),
     Target('delivery_opt', 'windows',
            (rf'{W}\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache',),
-           SAFE, command=('powershell', '-NoProfile', '-Command', 'Delete-DeliveryOptimizationCache -Force'), admin=True),
+           SAFE, command=('powershell', '-NoProfile', '-Command', 'Delete-DeliveryOptimizationCache -Force'),
+           command_only=True, admin=True),
     Target('user_dumps', 'windows',
            (rf'{L}\CrashDumps', rf'{L}\Microsoft\Windows\WER\ReportArchive', rf'{L}\Microsoft\Windows\WER\ReportQueue'), SAFE),
     Target('system_dumps', 'windows',
@@ -115,7 +117,7 @@ CATALOG = (
                                      rf'{L}\Microsoft\Windows\Explorer\iconcache_*.db'), SAFE),
     Target('shader_cache', 'windows',
            (rf'{L}\D3DSCache', rf'{L}\NVIDIA\DXCache', rf'{L}\NVIDIA\GLCache', rf'{L}\AMD\DxCache',
-            rf'{L}\AMD\DxcCache', rf'{L}\AMD\GLCache', rf'{L}\Intel\ShaderCache', rf'{L}Low\NVIDIA\PerDriverVersion\DXCache'), SAFE),
+            rf'{L}\AMD\DxcCache', rf'{L}\AMD\GLCache', rf'{L}\Intel\ShaderCache', rf'{L}Low\NVIDIA\PerDriverVersion\DXCache'), COST),
     Target('recyclebin', 'windows', (), COST),
     Target('windows_old', 'windows', (r'%SystemDrive%\Windows.old',), INFO),
     Target('hiberfil', 'windows', (r'%SystemDrive%\hiberfil.sys',), INFO),
@@ -291,13 +293,18 @@ def unsafe(meta):
     return getattr(meta, 'st_file_attributes', 0) & (REPARSE | OFFLINE)
 
 
+def configured_paths(target):
+    """Expand catalog paths without consulting the filesystem."""
+    for pattern in target.paths:
+        expanded = os.path.expandvars(pattern)
+        if '%' not in expanded and os.path.isabs(expanded):
+            yield expanded
+
+
 def resolve(target):
     """Existing files or folders for a target, without links and duplicates."""
     found = {}
-    for pattern in target.paths:
-        expanded = os.path.expandvars(pattern)
-        if '%' in expanded:
-            continue
+    for expanded in configured_paths(target):
         for path in glob.glob(expanded) if any(char in expanded for char in '*?[') else [expanded]:
             try:
                 meta = os.lstat(path)
@@ -369,7 +376,7 @@ def measure(target, cancel, running=frozenset(), excluded=()):
         result.eligible = result.size
         result.roots = ['shell:RecycleBinFolder'] if result.size else []
         return result
-    cutoff = time.time() - target.min_age_days * DAY
+    cutoff = time.time() - target.min_age_days * DAY if target.min_age_days else float('inf')
     for path, meta in resolve(target):
         result.roots.append(path)
         if stat.S_ISREG(meta.st_mode):
@@ -396,107 +403,220 @@ def can_clean(target, measured, admin):
         return t('cleaners.can_clean.empty')
     if target.key == 'recyclebin' and not measured.size:
         return t('cleaners.can_clean.recycle_empty')
-    if target.command_only and not measured.tool:
-        return t('cleaners.can_clean.no_cmd', cmd=target.command[0])
+    if target.command_only:
+        return t('cleaners.can_clean.manual_scope', cmd=' '.join(target.command))
     return None
 
 
-def remove_file(path, meta):
-    if getattr(meta, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_READONLY:
-        os.chmod(path, stat.S_IWRITE)
-    os.remove(path)
+@dataclass(frozen=True, slots=True)
+class CleanupEntry:
+    name: str
+    identity: tuple
+    children: tuple | None  # None for files
 
 
-def delete_contents(root, cutoff, cancel, excluded, errors, progress):
-    """Delete files older than cutoff below root, then remove folders left empty. Keep root."""
-    freed = count = 0
-    folders = []
-    stack = [extended(root)]
-    while stack and not cancel.is_set():
-        folder = stack.pop()
-        folders.append(folder)
-        try:
-            with os.scandir(folder) as entries:
-                listing = list(entries)
-        except OSError as error:
-            errors.append(f'{plain_path(folder)} · {error.strerror or error}')
-            continue
-        for entry in listing:
-            if cancel.is_set():
-                break
-            plain = plain_path(entry.path)
-            if excluded and any(within(plain, other) for other in excluded):
-                continue
-            try:
-                meta = entry.stat(follow_symlinks=False)
-                if unsafe(meta):
-                    continue
-                if stat.S_ISDIR(meta.st_mode):
-                    stack.append(entry.path)
-                elif stat.S_ISREG(meta.st_mode) and meta.st_mtime <= cutoff:
-                    remove_file(entry.path, meta)
-                    freed += meta.st_size
-                    count += 1
-                    if count % 200 == 0:
-                        progress(plain, freed)
-            except PermissionError:
-                errors.append(t('cleaners.err.in_use', path=plain))
-            except OSError as error:
-                errors.append(f'{plain} · {error.strerror or error}')
-    for folder in reversed(folders[1:]):
-        try:
-            os.rmdir(folder)
-        except OSError:
-            pass
-    return freed, count
+@dataclass(slots=True)
+class CleanupPlan:
+    target: Target
+    roots: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+    size: int = 0
+    files: int = 0
+    recycle_bin: tuple | None = None
 
 
-def run_command(target, tool):
-    command = [tool, *target.command[1:]]
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=900,
-                               creationflags=NO_WINDOW, errors='replace')
-    if completed.returncode:
-        message = (completed.stderr or completed.stdout).strip().splitlines()
-        detail = f': {message[-1]}' if message else ''
-        raise OSError(t('cleaners.err.cmd_code', cmd=' '.join(target.command), code=completed.returncode, detail=detail))
+class FileIDInfo(ct.Structure):
+    _fields_ = [('volume', ct.c_ulonglong), ('file_id', ct.c_ubyte * 16)]
 
 
-def clean(target, cancel, progress, excluded=(), hwnd=None):
-    """Clean one target. Returns (freed bytes, removed files, errors)."""
-    errors = []
+def cleanup_identity(path, meta):
+    if (not meta.st_ino or stat.S_ISLNK(meta.st_mode) or
+            getattr(meta, 'st_file_attributes', 0) & (REPARSE | OFFLINE)):
+        raise OSError(t('engine.err.skip_item', path=path))
+    identity = (meta.st_dev, meta.st_ino, getattr(meta, 'st_birthtime_ns', meta.st_ctime_ns),
+                stat.S_IFMT(meta.st_mode))
+    if stat.S_ISREG(meta.st_mode):
+        identity += (meta.st_size, meta.st_mtime_ns, meta.st_nlink)
+    return identity
+
+
+@cache
+def cleanup_api():
+    kernel = ct.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE)
+    kernel.CreateFileW.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    kernel.CloseHandle.restype = wt.BOOL
+    kernel.GetFileInformationByHandleEx.argtypes = (wt.HANDLE, ct.c_int, ct.c_void_p, wt.DWORD)
+    kernel.GetFileInformationByHandleEx.restype = wt.BOOL
+    kernel.SetFileInformationByHandle.argtypes = (wt.HANDLE, ct.c_int, ct.c_void_p, wt.DWORD)
+    kernel.SetFileInformationByHandle.restype = wt.BOOL
+    return kernel
+
+
+@contextmanager
+def locked_path(path, expected, *, delete=False):
+    """Pin a local path without following its final reparse point or sharing write/delete access."""
+    kernel = cleanup_api()
+    access = (0x10000 if delete else 1) | 0x80  # DELETE or READ_DATA/LIST_DIRECTORY, plus READ_ATTRIBUTES
+    flags = 0x00200000 | 0x02000000  # OPEN_REPARSE_POINT | BACKUP_SEMANTICS
+    handle = kernel.CreateFileW(extended(path), access, 1, None, 3, flags, None)
+    if handle == ct.c_void_p(-1).value:
+        raise ct.WinError(ct.get_last_error())
+    try:
+        file_id = FileIDInfo()
+        if not kernel.GetFileInformationByHandleEx(handle, 18, ct.byref(file_id), ct.sizeof(file_id)):
+            raise ct.WinError(ct.get_last_error())
+        meta = os.lstat(extended(path))
+        if ((file_id.volume, int.from_bytes(file_id.file_id, 'little')) != expected[:2]
+                or cleanup_identity(path, meta) != expected):
+            raise OSError(t('dialog.err_replaced'))
+        yield kernel, handle, meta
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def delete_locked(path, identity):
+    with locked_path(path, identity, delete=True) as (kernel, handle, meta):
+        if getattr(meta, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_READONLY:
+            # FileDispositionInfoEx, DELETE | IGNORE_READONLY_ATTRIBUTE. This preserves
+            # the attribute of any other hard links to the file.
+            info_class, data = 21, wt.DWORD(0x11)
+        else:
+            info_class, data = 4, ct.c_ubyte(1)  # FileDispositionInfo.DeleteFile
+        if not kernel.SetFileInformationByHandle(handle, info_class, ct.byref(data), ct.sizeof(data)):
+            raise ct.WinError(ct.get_last_error())
+        return meta.st_size
+
+
+def cleanup_root(path, excluded):
+    path = Path(path)
+    if not path.is_absolute() or len(path.drive) != 2:
+        raise OSError(t('engine.err.need_dir'))
+    path = Path(os.path.abspath(path))
+    home = Path.home()
+    protected = [path.anchor, home, *excluded]
+    protected.extend(home / name for name in ('Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Videos'))
+    protected.extend(os.environ[key] for key in ('WINDIR', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles',
+                                                 'ProgramFiles(x86)', 'ProgramData') if os.environ.get(key))
+    if any(within(other, path) for other in protected) or any(':' in part for part in path.parts[1:]):
+        raise OSError(t('engine.err.skip_item', path=path))
+    ancestors = []
+    for parent in reversed(path.parents):
+        meta = os.lstat(extended(parent))
+        ancestors.append((parent, cleanup_identity(parent, meta)))
+    return path, ancestors
+
+
+def prepare(target, cancel, excluded=()):
+    """Snapshot the exact paths eligible for cleanup before the user confirms."""
+    plan = CleanupPlan(target)
+    if target.safety == INFO or target.command_only:
+        return plan
     if target.key == 'recyclebin':
-        before, items = recycle_bin_size()
-        code = ct.windll.shell32.SHEmptyRecycleBinW(hwnd, None, 0x1 | 0x2 | 0x4)
-        if code not in (0, -2147418113):  # S_OK, E_UNEXPECTED when already empty
-            errors.append(t('cleaners.err.recycle_win', code=code & 0xffffffff))
-        after, _ = recycle_bin_size()
-        return max(0, before - after), items, errors
-    tool = _system_tool(target.command[0]) if target.command else None
-    if tool:
-        before = measure(target, cancel, excluded=excluded).size
+        plan.recycle_bin = recycle_bin_size()
+        plan.size, plan.files = plan.recycle_bin
+        return plan
+    cutoff = time.time() - target.min_age_days * DAY if target.min_age_days else float('inf')
+
+    def collect(path, meta):
+        if cancel.is_set() or any(within(path, folder) for folder in excluded):
+            return None
         try:
-            run_command(target, tool)
-        except (OSError, subprocess.SubprocessError) as error:
-            errors.append(str(error))
-        after = measure(target, cancel, excluded=excluded).size
-        return max(0, before - after), 0, errors
-    if target.command_only:
-        return 0, 0, [t('cleaners.can_clean.no_cmd', cmd=target.command[0])]
-    cutoff = time.time() - target.min_age_days * DAY
-    freed = count = 0
-    for path, meta in resolve(target):
+            identity = cleanup_identity(path, meta)
+            if stat.S_ISREG(meta.st_mode):
+                if meta.st_mtime > cutoff:
+                    return None
+                plan.size += meta.st_size
+                plan.files += 1
+                return CleanupEntry(path.name, identity, None)
+            if stat.S_ISDIR(meta.st_mode):
+                children = []
+                with locked_path(path, identity), os.scandir(extended(path)) as entries:
+                    for entry in entries:
+                        if cancel.is_set():
+                            break
+                        child = path / entry.name
+                        try:
+                            item = collect(child, os.lstat(extended(child)))
+                        except OSError as error:
+                            plan.errors.append(f'{child} · {error}')
+                            continue
+                        if item is not None:
+                            children.append(item)
+                return CleanupEntry(path.name, identity, tuple(children))
+        except OSError as error:
+            plan.errors.append(f'{path} · {error}')
+        return None
+
+    for resolved, _ in resolve(target):
         if cancel.is_set():
             break
-        if stat.S_ISREG(meta.st_mode):
-            try:
-                if meta.st_mtime <= cutoff:
-                    remove_file(extended(path), meta)
-                    freed += meta.st_size
-                    count += 1
-            except OSError as error:
-                errors.append(f'{path} · {error.strerror or error}')
-            continue
-        done, removed = delete_contents(path, cutoff, cancel, excluded, errors, progress)
-        freed += done
-        count += removed
+        try:
+            path, ancestors = cleanup_root(resolved, excluded)
+            with ExitStack() as stack:
+                for parent, identity in ancestors:
+                    stack.enter_context(locked_path(parent, identity))
+                root = collect(path, os.lstat(extended(path)))
+            if root is not None:
+                plan.roots.append((path, ancestors, root))
+        except OSError as error:
+            plan.errors.append(f'{resolved} · {error}')
+    return plan
+
+
+def clean(plan, cancel, progress, hwnd=None):
+    """Execute only the items in a confirmed snapshot."""
+    freed = count = 0
+    errors = list(plan.errors)
+    if cancel.is_set():
+        return freed, count, errors
+    if plan.recycle_bin is not None:
+        before, items = plan.recycle_bin
+        if recycle_bin_size() != plan.recycle_bin:
+            errors.append(t('dialog.err_replaced'))
+        elif items:
+            # Windows shows the final confirmation for its managed, all-volumes bin.
+            code = ct.windll.shell32.SHEmptyRecycleBinW(hwnd, None, 0)
+            if code:
+                errors.append(t('cleaners.err.recycle_win', code=code & 0xffffffff))
+            after, remaining = recycle_bin_size()
+            return max(0, before - after), max(0, items - remaining), errors
+        return freed, count, errors
+
+    def remove(path, item, *, root=False):
+        nonlocal freed, count
+        if cancel.is_set():
+            return
+        try:
+            if item.children is None:
+                freed += delete_locked(path, item.identity)
+                count += 1
+                if count % 200 == 0:
+                    progress(str(path), freed)
+                return
+            with locked_path(path, item.identity):
+                for child in item.children:
+                    if cancel.is_set():
+                        return
+                    remove(path / child.name, child)
+            if not root and not cancel.is_set():
+                try:
+                    delete_locked(path, item.identity)
+                except OSError as error:
+                    if getattr(error, 'winerror', None) != 145:  # A directory with remaining items stays in place.
+                        raise
+        except OSError as error:
+            errors.append(f'{path} · {error}')
+
+    for path, ancestors, root in plan.roots:
+        if cancel.is_set():
+            break
+        try:
+            with ExitStack() as stack:
+                for parent, identity in ancestors:
+                    stack.enter_context(locked_path(parent, identity))
+                remove(path, root, root=True)
+        except OSError as error:
+            errors.append(f'{path} · {error}')
     return freed, count, errors

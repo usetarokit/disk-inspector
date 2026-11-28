@@ -211,9 +211,11 @@ class Judge:
             ('Music', 'music'), ('Downloads', 'downloads'))}
         # Downloads is often moved to another drive (for example D:\Download).
         self.personal = {normal(windows.downloads_folder()): 'downloads', **self.personal}
+        self.shader_target = cleaners.BY_KEY['shader_cache']
+        self.shader_roots = tuple(normal(path) for path in cleaners.configured_paths(self.shader_target))
         self.green_roots, self.amber_roots = [], []
         for target in cleaners.CATALOG:
-            if target.safety == cleaners.INFO or target.key == 'recyclebin':
+            if target.safety == cleaners.INFO or target.key in ('recyclebin', 'shader_cache'):
                 continue
             bucket = self.green_roots if target.safety == cleaners.SAFE else self.amber_roots
             for path, _ in cleaners.resolve(target):
@@ -283,15 +285,18 @@ class Judge:
         original = Path(folder).parts
         parts = tuple(part.lower() for part in Path(location).parts[1:])
         info = {'parts': parts}
-        for root, target in self.green_roots:
-            if within(location, root):
-                info['cache'] = (GREEN, target)
-                break
+        if any(within(location, root) for root in self.shader_roots):
+            info['cache'] = (AMBER, self.shader_target)
         else:
-            for root, target in self.amber_roots:
+            for root, target in self.green_roots:
                 if within(location, root):
-                    info['cache'] = (AMBER, target)
+                    info['cache'] = (GREEN, target)
                     break
+            else:
+                for root, target in self.amber_roots:
+                    if within(location, root):
+                        info['cache'] = (AMBER, target)
+                        break
         for root, root_label in self.red_roots:
             if within(location, root):
                 info['red'] = root_label
