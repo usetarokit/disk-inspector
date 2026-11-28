@@ -1,6 +1,6 @@
 # TaroKit Disk Inspector
 
-[English](#english) · [繁體中文](#繁體中文)
+[English](#english) · [正體中文](#正體中文)
 
 ![TaroKit Disk Inspector — 磁碟巡覽](docs/images/disk-inspector-banner.png)
 
@@ -125,11 +125,11 @@ Copyright © 2026 TaroKit. Licensed under the [GNU General Public License v3.0](
 
 The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for rebranding or implying endorsement without permission.
 
-## 繁體中文
+## 正體中文
 
 磁碟巡覽協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容；「遊戲空間」頁則不用掃描就能看出每款 PC 遊戲佔多少空間。
 
-[![一鍵清理的繁體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
+[![一鍵清理的正體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
 
 | 開發專案產物 | AI 模型 |
 | --- | --- |
