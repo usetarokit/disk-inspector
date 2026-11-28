@@ -16,28 +16,28 @@ Find out what fills your Windows drive and what it would take to recover the spa
 
 [![Games showing per-game sizes across Steam, HoYoPlay, Epic, Xbox and Riot with drive-move guides](docs/images/games-en.png)](docs/images/games-en.png)
 
-### Dashboard (in the source code, not yet in the v0.3.1 download)
+### Dashboard
 
 The app opens on a dashboard: free space on each fixed drive, caches that are safe to delete or need a decision, long-unused project artifacts, duplicate results, the space used by games, AI models and project artifacts, up to three suggested next steps, and the last cleanup and drive scan. It shows the latest saved results with their time, marks results from a stopped run as partial, and shows “—” instead of zero when something has not been calculated. Opening it never scans, measures or deletes anything: on first launch it is empty until you press Refresh All or run a page. It reads only the saved results, when you open the page or when a task finishes. **Refresh All** updates Quick Clean, project artifacts, AI models and games in turn. After two or more complete scans of the same scope, it also charts total size over time and lists the folders that grew most.
 
 [![Dashboard with drive usage, cleanup figures, suggested next steps and the space trend (demo data)](docs/images/dashboard-en.png)](docs/images/dashboard-en.png)
 
-### Install v0.3.1
+### Install v0.3.2
 
-Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.1), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
 
 | Edition | Getting started |
 | --- | --- |
-| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.1.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
-| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.1.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.2.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
+| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.2.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
 | Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
 
-> **Windows SmartScreen:** The v0.3.1 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
+> **Windows SmartScreen:** The v0.3.2 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
 
 **Install from PowerShell.** Open PowerShell in the folder containing the installer and run the command below. It waits for silent installation to finish. Open the app from Start afterward.
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### First scan
@@ -137,28 +137,28 @@ The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for reb
 
 [![遊戲空間頁面，一覽 Steam、HoYoPlay、Epic、Xbox 與 Riot 等平台遊戲容量並附搬移到 D 槽教學](docs/images/games-zh-tw.png)](docs/images/games-zh-tw.png)
 
-### 儀表板（原始碼已提供，v0.3.1 下載版尚未包含）
+### 儀表板
 
 程式開啟後先進入儀表板：各固定磁碟剩餘空間、可刪除與看情況的快取、久未使用的專案產物、重複檔案結果、遊戲／AI 模型／專案產物的佔用量、最多三條建議下一步，以及上次清理與磁碟掃描紀錄。數字取自各頁最近一次的結果並標示時間；中途停止的結果會標為「部分結果」，尚未計算的項目顯示「—」而不是 0。開啟本頁不會掃描、計算或刪除任何東西：第一次使用時是空的，按「全部重新整理」或執行各頁後才有資料。只在切到本頁或工作完成時讀取已存的結果。「全部重新整理」依序更新一鍵清理、開發專案產物、AI 模型與遊戲空間。同一掃描範圍完成兩次以上的掃描後，還會顯示總容量趨勢和增加最多的資料夾。
 
 [![儀表板顯示磁碟用量、清理指標、建議下一步與空間趨勢（示範資料）](docs/images/dashboard-zh-tw.png)](docs/images/dashboard-zh-tw.png)
 
-### 安裝 v0.3.1
+### 安裝 v0.3.2
 
-從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.1) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
 
 | 方式 | 操作 |
 | --- | --- |
-| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.1.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
-| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.1.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
+| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.2.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
 | 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
 
-> **Windows SmartScreen 提示：** v0.3.1 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
+> **Windows SmartScreen 提示：** v0.3.2 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
 
 **PowerShell 靜默安裝。** 在安裝檔所在的資料夾開啟 PowerShell 並執行以下指令。安裝完成後，從開始功能表開啟程式。
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.1.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### 設計與建置
