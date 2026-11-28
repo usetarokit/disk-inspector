@@ -6,7 +6,7 @@
 
 ## English
 
-Find out what fills your Windows drive and what it would take to recover the space. Quick Clean inventories known caches. A folder or drive scan reveals large files, duplicate content, old project outputs and locally stored AI models.
+Find out what fills your Windows drive and what it would take to recover the space. Quick Clean inventories known caches. A folder or drive scan reveals large files, duplicate content, old project outputs and locally stored AI models. The Games page lists how much space each installed PC game uses, with no drive scan needed.
 
 [![Quick Clean showing reclaimable space, safety ratings and cleanup methods](docs/images/quick-clean-en.png)](docs/images/quick-clean-en.png)
 
@@ -38,6 +38,8 @@ Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.0.exe" -Argumen
 
 Select a drive or folder and start a scan. Use the treemap to find the largest folders, or inspect duplicate files by full BLAKE3 hash. For developer caches, open Quick Clean and read the cleanup method for each item before selecting it. Some caches can be rebuilt, while removing a model can require a large download. Start with ordinary user permissions. The NTFS MFT fast scan and certain cleanup operations require elevation.
 
+**Games.** Open the Games page to see installed games from Steam, HoYoPlay, Epic, Xbox, Riot, GOG, EA, Ubisoft, Battle.net and standalone installs such as Genshin Impact or Wuthering Waves. It reads launcher libraries directly, so it needs no drive scan. A treemap or bar chart ranks games by size, and you can filter by platform or drive. Games are never deleted by the app. **Uninstall** hands off to Steam or Windows Settings, and the **Move to D: Guide** walks through each launcher's own move or library-folder option.
+
 ### How it works
 
 | Layer | Design |
@@ -46,6 +48,7 @@ Select a drive or folder and start a scan. Use the treemap to find the largest f
 | Storage analysis | `engine.py` indexes file metadata in SQLite. `ntfs.py` provides the optional NTFS fast scan. Scan results and settings are stored locally in `%LOCALAPPDATA%\TaroKit\DiskInspector`. |
 | Cleanup rules | `cleaners.py` defines known targets and cleanup methods. `verdict.py` classifies findings and explains them. Project markers help identify rebuildable dependency folders. |
 | AI models | The inventory covers Hugging Face, Ollama and LM Studio. The ComfyUI audit compares model names against references in the workflow JSON and PNG files it finds. |
+| Games | `games.py` reads launcher manifests and install records to list games and their sizes. `gametitles.py` holds the bundled localized game names. |
 | Distribution | PyInstaller packages the app and resources. Inno Setup builds the installer. The interface supports English, Traditional Chinese (Taiwan and Hong Kong), Simplified Chinese, Japanese, Korean, Spanish and Brazilian Portuguese. |
 
 ### Build from source
@@ -110,7 +113,7 @@ The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for reb
 
 ## 繁體中文
 
-磁碟巡覽協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容。
+磁碟巡覽協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容；「遊戲空間」頁則不用掃描就能看出每款 PC 遊戲佔多少空間。
 
 [![一鍵清理的繁體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
 
@@ -169,7 +172,9 @@ py -3.12 check_i18n.py
 - **開發專案產物**：功能類似 npkill／kondo。在程式碼資料夾裡找 `node_modules`、`.venv`、`target`、`bin`／`obj`、`build`、`.next`、`.gradle`、`.dart_tool`、`__pycache__` 等資料夾。旁邊必須有 `package.json`、`Cargo.toml`、`*.csproj` 之類的專案檔才會列出，並依專案多久沒變動，預先勾選久未使用的。
 - **AI 模型**：一個模型一列，涵蓋 Hugging Face 快取（依 repo 列出）、Ollama（用 `ollama rm` 移除）、LM Studio（會讀取它的下載資料夾設定）、ComfyUI／Stability Matrix／共享模型資料夾和 PyTorch Hub。同名且同大小的重複模型標成綠色。
 - **ComfyUI 模型**：自動偵測 ComfyUI、ComfyUI Desktop、Stability Matrix 和 `extra_model_paths.yaml`，然後比對工作流 JSON 和 PNG 裡記錄的模型引用。沒有被引用的標綠色，被引用的標紅色。
-- **遊戲空間**：免全碟掃描直接列出 Steam、HoYoPlay、Epic、Xbox、Riot 與獨立安裝遊戲（原神、星鐵、絕區零、異環、鳴潮等），附視覺化排行圖與各平台搬移到 D 槽教學。
+- **遊戲空間**：免全碟掃描，直接讀取各平台的安裝紀錄，列出 Steam、HoYoPlay、Epic、Xbox、Riot、GOG、EA、Ubisoft、Battle.net 與獨立安裝遊戲（原神、星鐵、絕區零、異環、鳴潮等）。
+  - 方塊圖或長條圖依容量排行，可依平台或磁碟篩選，遊戲名稱會顯示成中文。
+  - 程式不會直接刪除遊戲：「解除安裝」交給 Steam 或 Windows 設定處理；「搬移到 D 槽教學」說明各平台內建的搬移或遊戲庫資料夾設定。
 
 ## 磁碟分析（需要掃描）
 
