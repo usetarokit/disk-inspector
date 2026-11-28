@@ -11,6 +11,7 @@ does nothing here either; dialogs are answered by finding their window and press
 """
 import dataclasses
 import faulthandler
+import json
 import os
 import re
 import shutil
@@ -32,6 +33,7 @@ from tkinter import messagebox  # noqa: E402
 
 import aimodels  # noqa: E402
 import cleaners  # noqa: E402
+import dashboard_data  # noqa: E402
 import devpages  # noqa: E402
 import engine  # noqa: E402
 import games  # noqa: E402
@@ -62,25 +64,66 @@ SAFE_DIR, COST_DIR = SANDBOX / 'cache-safe', SANDBOX / 'cache-cost'
 PROJECTS_DIR = SANDBOX / 'projects'
 SAFE_TARGET = dataclasses.replace(cleaners.BY_KEY['user_temp'], paths=(str(SAFE_DIR),), min_age_days=0)
 COST_TARGET = dataclasses.replace(cleaners.BY_KEY['maven'], paths=(str(COST_DIR),))
-cleaners.CATALOG = (SAFE_TARGET, COST_TARGET)
-cleaners.BY_KEY = {target.key: target for target in cleaners.CATALOG}
+cleaners.CATALOG = (SAFE_TARGET, COST_TARGET)  # all Quick Clean measures and cleans
+# Other code looks targets up by key only to recognise paths during a scan, so the rest stay as they are.
+cleaners.BY_KEY = {**cleaners.BY_KEY, SAFE_TARGET.key: SAFE_TARGET, COST_TARGET.key: COST_TARGET}
 
 updates.due = lambda now=None: False  # never contact the update server
-aimodels.find = lambda drives, cancel, emit, progress, image_roots=None: None
-games.find = lambda drives, cancel, emit, progress: None
+
+AI_DIR, GAMES_DIR, SCAN_DIR = SANDBOX / 'ai-models', SANDBOX / 'Games', SANDBOX / 'scan-me'
+RECYCLE_BIN = SANDBOX / 'RecycleBin'
+fake = {'models': [], 'games': [], 'searches': {'ai': 0, 'games': 0}}
+
+
+def fake_ai_find(drives, cancel, emit, progress, image_roots=None):
+    fake['searches']['ai'] += 1
+    for model in fake['models']:
+        emit(dataclasses.replace(model))
+
+
+def fake_games_find(drives, cancel, emit, progress):
+    fake['searches']['games'] += 1
+    for game in fake['games']:
+        emit(dataclasses.replace(game))
+
+
+aimodels.find, games.find = fake_ai_find, fake_games_find
+
+# Nothing outside the sandbox opens or moves: record instead.
+opened = []
+os.startfile = lambda target, *args, **kwargs: opened.append(('startfile', os.fspath(target)))
+windows.reveal = lambda path, directory=False: opened.append(('directory' if directory else 'select', os.fspath(path)))
+recycled = []
+
+
+def sandbox_recycle(path, hwnd):
+    """Stands in for the Windows Recycle Bin, which would show its own dialog and touch the real bin."""
+    path = Path(path)
+    assert str(path).startswith(str(SANDBOX)), f'tried to recycle outside the sandbox: {path}'
+    RECYCLE_BIN.mkdir(exist_ok=True)
+    shutil.move(str(path), str(RECYCLE_BIN / f'{len(recycled)}-{path.name}'))
+    recycled.append(str(path))
+
+
+windows.recycle = sandbox_recycle
+disk_app.filedialog.askdirectory = lambda **options: str(SCAN_DIR)
 
 scan_gate = threading.Event()
+real_scan = engine.scan
+hold = {'scan': False}
 
 
-def held_scan(connection, roots, cancel, report, excluded, fast=True, stage=None):
-    """A disk scan that runs until it is stopped, so scenarios can act while one is in progress."""
+def maybe_held_scan(connection, roots, cancel, report, excluded, fast=True, stage=None):
+    """The real scan, or one that runs until it is stopped so scenarios can act while a scan is in progress."""
+    if not hold['scan']:
+        return real_scan(connection, roots, cancel, report, excluded, fast=fast, stage=stage)
     scan_gate.set()
     while not cancel.is_set():
         time.sleep(0.05)
     return 0, 0, 0
 
 
-engine.scan = held_scan
+engine.scan = maybe_held_scan
 
 
 # ---- what the user would see ----
@@ -166,11 +209,11 @@ class Robot:
         canvas.event_generate('<ButtonRelease-1>', x=x, y=y)
         self.pump(0.1)
 
-    def click_tree_row(self, tree, iid):
-        """Click the first column of a row, where the pages draw their tick box."""
+    def click_tree_row(self, tree, iid, column='#0'):
+        """Click a row; the first column is where the pages draw their tick box."""
         tree.see(iid)
         self.pump(0.05)
-        x, y, width, height = tree.bbox(iid, '#0')
+        x, y, width, height = tree.bbox(iid, column)
         tree.event_generate('<Button-1>', x=x + width // 2, y=y + height // 2)
         self.pump(0.05)
 
@@ -335,17 +378,26 @@ def scenario_quick_clean_explains_a_running_scan(robot):
     robot.idle()
     robot.nav('overview')
     scan_gate.clear()
-    robot.click(robot.app.scan_button)
-    robot.wait(scan_gate.is_set, 'the scan to start')
-    robot.nav('quick')
-    robot.dialogs.take()
-    robot.click(page.clean_button)
-    shown = robot.dialogs.take()
-    assert shown == [('showinfo', t('quick.busy_title'), t('cleanup.busy_scan'))], f'got {shown}'
-    assert len(list(SAFE_DIR.iterdir())) == 3, 'files were deleted during a scan'
-    robot.nav('overview')
-    robot.click(robot.app.stop_button)
-    robot.idle()
+    hold['scan'] = True
+    try:
+        robot.click(robot.app.scan_button)
+        robot.wait(scan_gate.is_set, 'the scan to start')
+        clock_prefix = t('status.scan_elapsed', elapsed='\0').split('\0')[0]
+        robot.wait(lambda: robot.app.status.get().startswith(clock_prefix), 'the scan clock to show')
+        first = robot.app.status.get()
+        robot.pump(2.2)
+        assert robot.app.status.get() != first, f'the scan clock stopped at "{first}"'
+        robot.nav('quick')
+        robot.dialogs.take()
+        robot.click(page.clean_button)
+        shown = robot.dialogs.take()
+        assert shown == [('showinfo', t('quick.busy_title'), t('cleanup.busy_scan'))], f'got {shown}'
+        assert len(list(SAFE_DIR.iterdir())) == 3, 'files were deleted during a scan'
+        robot.nav('overview')
+        robot.click(robot.app.stop_button)
+        robot.idle()
+    finally:
+        hold['scan'] = False
 
 
 def search_projects(robot):
@@ -418,6 +470,245 @@ def scenario_projects_vanished_folder_is_explained_in_the_summary(robot):
     assert t('projects.err_gone', path=str(vanished)) in text, f'the reason is missing:\n{text}'
     assert robot.dialogs.take() == [], 'the problem was shown in a separate message box instead of the summary'
     robot.click(robot.button(report, t('btn.close')))
+
+
+def reset_page(robot, key):
+    """Throw a page away so the next visit builds it again from what is saved, as on the next launch."""
+    page = robot.app.pages.pop(key, None)
+    if page is not None:
+        page.frame.destroy()
+        robot.pump(0.1)
+
+
+def model(path, name, size):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'm' * size)
+    return aimodels.Model('Hugging Face', name, 'model', size, path.stat().st_mtime, str(path))
+
+
+def scenario_ai_search_saved_before_0_3_1_loads_without_searching(robot):
+    old = model(AI_DIR / 'old' / 'legacy.gguf', 'demo/legacy', 2048)
+    saved = dict(old.to_json(), duplicate_of=str(AI_DIR / 'elsewhere.gguf'))  # an unverified mark from back then
+    for key in ('digest', 'file_id'):
+        saved.pop(key)
+    (DATA / 'aimodels.json').write_text(json.dumps({'time': time.time(), 'data': [saved]}), encoding='utf-8')
+    reset_page(robot, 'ai')
+    searches = fake['searches']['ai']
+    robot.nav('ai')
+    robot.idle()
+    page = robot.app.pages['ai']
+    assert fake['searches']['ai'] == searches, 'the AI page searched again instead of showing the saved result'
+    assert [m.path for m in page.found.values()] == [old.path], f'loaded {[m.path for m in page.found.values()]}'
+    assert not any(m.duplicate_of for m in page.found.values()), 'an unverified duplicate mark was kept'
+    summary = dashboard_data.ai_summary(DATA)
+    assert summary and summary['count'] == 1, f'the dashboard does not see it: {summary}'
+
+
+def scenario_ai_remove_recycles_only_the_ticked_model_and_summarises(robot):
+    keep = model(AI_DIR / 'hub' / 'keep.safetensors', 'demo/keep', 4096)
+    remove = model(AI_DIR / 'hub' / 'remove.safetensors', 'demo/remove', 8192)
+    fake['models'] = [keep, remove]
+    robot.nav('ai')
+    page = robot.app.pages['ai']
+    robot.click(page.find_button)
+    robot.idle()
+    by_path = {m.path: iid for iid, m in page.found.items()}
+    assert set(by_path) == {keep.path, remove.path}, f'found {sorted(by_path)}'
+    robot.click_tree_row(page.tree, by_path[keep.path], '#1')  # select, do not tick
+    opened.clear()
+    robot.click(robot.button(page.frame, t('btn.open_explorer')))
+    assert opened == [('select', keep.path)], f'Open in Explorer went to {opened}'
+    robot.click_tree_row(page.tree, by_path[remove.path])
+    assert page.checked == {by_path[remove.path]}, 'clicking the row did not tick only that model'
+    robot.dialogs.take()
+    robot.answer(t('ai.confirm_title'), t('ai.confirm_action'))
+    robot.click(page.delete_button)
+    report = robot.dialog(t('quick.report_title'))
+    robot.idle()
+    text = robot.report_text(report)
+    assert recycled[-1:] == [remove.path] and not Path(remove.path).exists(), 'the ticked model was not recycled'
+    assert Path(keep.path).exists(), 'a model that was not ticked was touched'
+    assert 'demo/remove' in text and says_duration(text), f'the summary is incomplete:\n{text}'
+    assert robot.dialogs.take() == [], 'a separate message box popped up'
+    robot.click(robot.button(report, t('btn.close')))
+    fake['models'] = []
+
+
+def table_row(robot, name):
+    table = robot.app.table
+    robot.wait(lambda: any(name in ' '.join(map(str, table.item(iid, 'values'))) for iid in table.get_children()),
+               f'{name} in the file list')
+    return next(iid for iid in table.get_children() if name in ' '.join(map(str, table.item(iid, 'values'))))
+
+
+def scenario_scan_a_folder_shows_time_and_compares_with_the_last_full_scan(robot):
+    fill(SCAN_DIR / 'dumps', files=0)
+    for name in ('crash1.dmp', 'crash2.dmp'):
+        (SCAN_DIR / 'dumps' / name).write_bytes(b'd' * 200_000)
+    (SCAN_DIR / 'notes.txt').write_text('keep me', encoding='utf-8')
+    robot.nav('overview')
+    robot.click(robot.button(robot.app.scan_view, t('scope.choose_folder')))
+    robot.click(robot.app.scan_button)
+    robot.idle()
+    done = t('status.scan_summary', label=t('status.scan_done'), elapsed=0.0, skipped=0, modes='').split('0.0')[0]
+    assert robot.app.status.get().startswith(done), f'status after the scan: {robot.app.status.get()}'
+    meta = disk_app.read_scan_metadata(DATA)
+    assert meta and meta['scope'] == str(SCAN_DIR) and meta.get('elapsed', 0) > 0, f'not recorded: {meta}'
+    robot.click(robot.app.scan_button)
+    robot.idle()
+    previous = t('status.scan_previous', previous=devpages.clock(meta['elapsed']))
+    assert previous in robot.app.status.get(), f'no comparison with the last scan: {robot.app.status.get()}'
+
+
+def scenario_scan_page_recycles_a_file_and_summarises(robot):
+    robot.nav('all')
+    target = table_row(robot, 'crash1.dmp')
+    robot.click_tree_row(robot.app.table, target, '#1')
+    row = robot.app.selection()[0]
+    assert row['path'].endswith('crash1.dmp') and row['advice'] in engine.RECYCLABLE, dict(row)
+    opened.clear()
+    robot.click(robot.app.reveal_button)
+    assert opened == [('select', row['path'])], f'Open in Explorer went to {opened}'
+    robot.answer(t('dialog.recycle_title'), t('btn.confirm_move'))
+    robot.click(robot.app.recycle_button)
+    report = robot.dialog(t('quick.report_title'))
+    robot.idle()
+    text = robot.report_text(report)
+    assert recycled[-1:] == [row['path']] and not Path(row['path']).exists(), 'the file was not recycled'
+    assert (SCAN_DIR / 'dumps' / 'crash2.dmp').exists() and (SCAN_DIR / 'notes.txt').exists(), 'other files touched'
+    assert says_duration(text), f'no duration in the summary:\n{text}'
+    robot.click(robot.button(report, t('btn.close')))
+    robot.nav('dashboard')
+    dashboard = robot.app.pages['dashboard']
+    assert dashboard.scan_state() is not None, 'the dashboard does not know about the scan'
+
+
+def scenario_explorer_buttons_open_the_selected_item(robot):
+    fill(SAFE_DIR)
+    robot.nav('quick')
+    page = robot.app.pages['quick']
+    robot.click(robot.button(page.frame, t('quick.btn_recalc')))
+    robot.idle()
+    iid = next(iid for iid, target in page.items.items() if target.key == SAFE_TARGET.key)
+    robot.click_tree_row(page.tree, iid, 'size')
+    opened.clear()
+    robot.click(robot.button(page.frame, t('btn.open_explorer')))
+    assert opened == [('startfile', str(SAFE_DIR))], f'Quick Clean opened {opened}'
+    node_project(PROJECTS_DIR / 'web-app')
+    page = search_projects(robot)
+    iid = next(iid for iid, item in page.found.items() if item.path.endswith(os.path.join('web-app', 'node_modules')))
+    robot.click_tree_row(page.tree, iid, 'size')
+    opened.clear()
+    robot.click(robot.button(page.frame, t('btn.open_explorer')))
+    assert opened == [('startfile', page.found[iid].path)], f'Projects opened {opened}'
+
+
+def scenario_games_list_select_reveal_uninstall_and_guide(robot):
+    first, second = GAMES_DIR / 'Demo Quest', GAMES_DIR / 'Tiny Game'
+    fill(first)
+    fill(second, files=1)
+    fake['games'] = [games.Game('steam', 'Demo Quest', games.drive_of(first), 4_000_000, time.time(), str(first), '480'),
+                     games.Game('standalone', 'Tiny Game', games.drive_of(second), 1_000, time.time(), str(second))]
+    robot.nav('games')
+    page = robot.app.pages['games']
+    robot.click(page.find_button)
+    robot.idle()
+    by_path = {game.path: iid for iid, game in page.found.items()}
+    assert set(by_path) == {str(first), str(second)}, f'found {sorted(by_path)}'
+    robot.click_tree_row(page.tree, by_path[str(first)])
+    assert page.selected_game().path == str(first), 'clicking a game did not select it'
+    opened.clear()
+    robot.click(page.reveal_button)
+    assert opened == [('startfile', str(first))], f'Open in Explorer went to {opened}'
+    opened.clear()
+    robot.dialogs.take()
+    robot.click(page.uninstall_button)  # the question is answered "No"
+    asked = robot.dialogs.take()
+    assert [kind for kind, *_ in asked] == ['askyesno'] and opened == [], f'asked {asked}, opened {opened}'
+    robot.dialogs.answers['askyesno'] = True
+    try:
+        robot.click(page.uninstall_button)
+    finally:
+        robot.dialogs.answers.pop('askyesno')
+    assert opened == [('startfile', 'steam://uninstall/480')], f'uninstall opened {opened}'
+    robot.click(robot.button(page.frame, t('games.btn_guide')))
+    guide = robot.dialog(t('games.guide.title'))
+    robot.click(robot.button(guide, t('btn.close')))
+    fake['games'] = []
+
+
+def scenario_switching_language_rebuilds_every_label(robot):
+    options = dict(disk_app.language_options())
+    box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
+               and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
+    chinese = robot.app.nav['quick'].cget('text')
+    robot.app.language_var.set(options['en'])
+    box.event_generate('<<ComboboxSelected>>')
+    robot.idle()
+    robot.pump(0.3)
+    english = robot.app.nav['quick'].cget('text')
+    assert english != chinese and english.isascii(), f'the sidebar still says "{english}"'
+    robot.nav('dashboard')  # pages are rebuilt in the new language when they are next opened
+    robot.idle()
+    dashboard = robot.app.pages['dashboard']
+    assert dashboard.layout is not None, 'the dashboard did not rebuild in English'
+    assert t('dash.drives_title') in [text_of(w) for w in walk(dashboard.frame)] or any(
+        t('dash.drives_title') in str(c.itemcget(i, 'text')) for c in walk(dashboard.frame) if isinstance(c, tk.Canvas)
+        for i in c.find_all() if c.type(i) == 'text'), 'the dashboard is not in English'
+    box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
+               and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
+    robot.app.language_var.set(options['zh-tw'])
+    box.event_generate('<<ComboboxSelected>>')
+    robot.idle()
+    robot.pump(0.3)
+    assert robot.app.nav['quick'].cget('text') == chinese, 'switching back did not restore the labels'
+
+
+def scenario_splash_reveals_a_finished_dashboard(robot):
+    """A second copy of the app, started the way main() starts it, must be fully drawn when it appears."""
+    built, seen = [], {}
+    real_init = disk_app.App.__init__
+
+    def capture(self, *args, **kwargs):
+        built.append(self)
+        real_init(self, *args, **kwargs)
+
+    second = tk.Tk()
+    second.report_callback_exception = lambda *info: robot.errors.append(''.join(traceback.format_exception(*info)))
+    real_attributes = second.attributes
+
+    def watch(*args):
+        if args[:2] == ('-alpha', 1.0) and built:
+            dashboard = built[0].pages.get('dashboard')
+            seen['layout'] = dashboard.layout if dashboard else None
+            seen['width'] = dashboard.canvas.winfo_width() if dashboard else 0
+            seen['sections'] = len(dashboard.slots) if dashboard else 0
+            seen['at'] = time.monotonic()
+        return real_attributes(*args)
+
+    second.attributes = watch
+    disk_app.App.__init__, splash_seconds = capture, disk_app.SPLASH_SECONDS
+    disk_app.SPLASH_SECONDS = 0.5
+    started = time.monotonic()
+    try:
+        disk_app.launch_with_splash(second, DATA)
+        end = time.monotonic() + TIMEOUT
+        while 'at' not in seen and time.monotonic() < end:
+            second.update()
+            time.sleep(0.02)
+    finally:
+        disk_app.App.__init__, disk_app.SPLASH_SECONDS = real_init, splash_seconds
+    assert 'at' in seen, 'the main window never appeared'
+    assert seen['at'] - started >= 0.5, 'the splash closed before its minimum time'
+    assert seen['layout'] is not None and seen['width'] > 1 and seen['sections'] > 0, \
+        f'the dashboard was not drawn yet when the window appeared: {seen}'
+    built[0].close()
+    for _ in range(20):
+        try:
+            second.update()
+        except tk.TclError:
+            break
+        time.sleep(0.02)
 
 
 def scenario_every_page_opens(robot):
