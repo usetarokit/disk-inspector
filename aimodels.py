@@ -307,6 +307,28 @@ def mark_duplicates(models):
                 identities.add(tuple(copy.file_id))
 
 
+def load_inventory(data):
+    """Models from a saved search, or None if there is no usable one.
+
+    Version 2 is {'version': 2, 'models': [...]}. Searches saved before 0.3.1 are a bare list without
+    content digests; their sizes and paths are still good, and mark_duplicates leaves them unmarked
+    because nothing about them was verified."""
+    if isinstance(data, dict) and data.get('version') == 2:
+        rows = data.get('models')
+    else:
+        rows = data
+    if not isinstance(rows, list):
+        return None
+    models = []
+    for values in rows:
+        try:
+            models.append(Model(**values))
+        except TypeError:
+            continue
+    mark_duplicates(models)
+    return models
+
+
 @contextmanager
 def verified_removal(model, copies, selected, cancel):
     """Keep a separate, verified copy open while the selected model is recycled."""

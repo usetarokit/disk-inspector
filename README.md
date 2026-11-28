@@ -16,6 +16,12 @@ Find out what fills your Windows drive and what it would take to recover the spa
 
 [![Games showing per-game sizes across Steam, HoYoPlay, Epic, Xbox and Riot with drive-move guides](docs/images/games-en.png)](docs/images/games-en.png)
 
+### Dashboard (in the source code, not yet in the v0.3.1 download)
+
+The app opens on a dashboard: free space on each fixed drive, caches that are safe to delete or need a decision, long-unused project artifacts, duplicate results, the space used by games, AI models and project artifacts, up to three suggested next steps, and the last cleanup and drive scan. It shows the latest saved results with their time, marks results from a stopped run as partial, and shows “—” instead of zero when something has not been calculated. Opening it never scans, measures or deletes anything: on first launch it is empty until you press Refresh All or run a page. It reads only the saved results, when you open the page or when a task finishes. **Refresh All** updates Quick Clean, project artifacts, AI models and games in turn. After two or more complete scans of the same scope, it also charts total size over time and lists the folders that grew most.
+
+[![Dashboard with drive usage, cleanup figures, suggested next steps and the space trend (demo data)](docs/images/dashboard-en.png)](docs/images/dashboard-en.png)
+
 ### Install v0.3.1
 
 Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.1), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
@@ -69,22 +75,25 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 
 ### How it compares
 
+✅ Offered · 🟡 Partial or conditional · ➖ Not listed on official pages, or not offered
+
 | Aspect | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
 | --- | --- | --- | --- | --- | --- |
-| Price & license | Free, open source (GPL-3.0) | Free (personal) / Paid (commercial) | Free, open source (GPL) | Free, open source (MIT) | Free / Paid Pro |
-| Tech stack | Python + Tk (+ Rust BLAKE3) | Native C++ / Delphi | Native C++ | Rust + Tauri 2 | Native (Windows) |
-| Platforms | Windows 10/11 only | Windows only | Windows only | Windows / macOS / Linux | Windows only |
-| Scan engine | NTFS MFT fast scan (admin) + SQLite | NTFS MFT (very fast) | Standard directory walk (slower) | Native multi-threaded (very fast) | NTFS MFT (fast) |
-| Visualization | Treemap, ranked bars, stacked charts | Treemap | Treemap | Treemap, 3D Galaxy view | Bar chart (Treemap in Pro) |
-| Duplicate finder | Full BLAKE3 (multi-threaded) | Built-in | No | Built-in (xxHash3) | Pro only |
-| Cleanup safety guidance | Green / Amber / Red ratings + reasons | No (user decides) | No (user decides) | No (user decides) | No (user decides) |
-| Dev caches & build artifacts | 50+ caches + `node_modules` / `.venv` / `target` | No | No | Downloads cleanup only | No |
-| Local AI models & ComfyUI | HF / Ollama / LM Studio + ComfyUI workflow audit | No | No | No | No |
-| PC game library | Steam / HoYoPlay / Epic / Standalone + move guides | No | No | No | No |
-| Space growth & cleanup plan | Auto baseline diff + target-GB plan | No | No | No | History in Pro |
-| Local disk inspection | Yes (100% local) | Yes | Yes | Yes | Yes |
+| Price & license | ✅ Free, open source (GPL-3.0), commercial use included | 🟡 Free (personal) / Paid (commercial) | ✅ Free, open source (GPL) | ✅ Free, open source (MIT), optional Pro | 🟡 Free edition: personal, non-commercial only |
+| Tech stack | Python + Tk (+ Rust BLAKE3) | Native app | Native C++ | Rust + Tauri 2 | Windows desktop app |
+| Platforms | Windows 10/11 only | ✅ Windows / macOS / Linux | Windows only | ✅ Windows / macOS / Linux | Windows only |
+| Scan engine | ✅ NTFS MFT fast scan (admin) + SQLite | ✅ Reads the NTFS MFT directly | ✅ Directory scan; NTFS MFT option since 2.5 | ✅ Native multi-threaded | ➖ Not stated on official pages |
+| Visualization | ✅ Treemap, ranked bars, stacked charts | ✅ Treemap | ✅ Treemap | ✅ Treemap, 3D Galaxy view | ✅ Treemap |
+| Duplicate finder | ✅ Full-content BLAKE3 (multi-threaded) | 🟡 Name / size / date only, not content | ✅ Yes (selectable hash) | ✅ Yes (xxHash3) | ➖ Not in Free (paid editions have it) |
+| **Cleanup risk ratings** | ✅ **Green / Amber / Red ratings + reasons** | ➖ Not listed | ➖ Not listed | ➖ Not listed | ➖ Not listed |
+| **Dev caches & build artifacts** | ✅ **50+ caches + `node_modules` / `.venv` / `target`** | ➖ Not listed | 🟡 Custom cleanup commands only | ➖ Not listed | ➖ Not listed |
+| **Local AI models & ComfyUI** | ✅ **HF / Ollama / LM Studio + ComfyUI workflow audit** | ➖ Not listed | ➖ Not listed | ➖ Not listed | ➖ Not listed |
+| **PC game library** | ✅ **Steam / HoYoPlay / Epic / Standalone + move guides** | ➖ Not listed | ➖ Not listed | ➖ Not listed | ➖ Not listed |
+| Space growth & cleanup plan | ✅ Auto baseline diff + target-GB plan | ➖ Not listed | 🟡 Exports scan snapshots | ➖ Not listed | 🟡 Snapshot comparison is paid |
 
-> Choose **WizTree** or **DiskRaptor** if you only want the fastest general-purpose treemap, 3D visualization, or macOS/Linux support. Choose **Disk Inspector** if you want Windows-focused cleanup guidance for developer caches, local AI models, and large PC games.
+“Not listed” means the official pages read in November 2026 did not mention it, not that it is certainly missing. This table covers only the tools shown; some newer open-source tools also clean developer caches or AI models. Sources: [WizTree](https://diskanalyzer.com/guide) · [WinDirStat](https://github.com/windirstat/windirstat) · [DiskRaptor](https://github.com/SunMe1977/DiskRaptor) · [TreeSize editions](https://www.jam-software.com/treesize/editions.shtml)
+
+> Consider WizTree or DiskRaptor if you mainly want general-purpose disk scanning, a 3D view, or macOS/Linux support. Choose Disk Inspector if you want Windows-focused cleanup guidance for developer caches, local AI models, and PC games.
 
 ### Design inspiration
 
@@ -127,6 +136,12 @@ The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for reb
 | [![開發專案產物頁面，依技術棧找出久未使用的 node_modules、.venv 與建置輸出](docs/images/projects-zh-tw.png)](docs/images/projects-zh-tw.png) | [![AI 模型頁面，統一盤點 Hugging Face、Ollama、LM Studio 與 ComfyUI 重複模型](docs/images/ai-models-zh-tw.png)](docs/images/ai-models-zh-tw.png) |
 
 [![遊戲空間頁面，一覽 Steam、HoYoPlay、Epic、Xbox 與 Riot 等平台遊戲容量並附搬移到 D 槽教學](docs/images/games-zh-tw.png)](docs/images/games-zh-tw.png)
+
+### 儀表板（原始碼已提供，v0.3.1 下載版尚未包含）
+
+程式開啟後先進入儀表板：各固定磁碟剩餘空間、可刪除與看情況的快取、久未使用的專案產物、重複檔案結果、遊戲／AI 模型／專案產物的佔用量、最多三條建議下一步，以及上次清理與磁碟掃描紀錄。數字取自各頁最近一次的結果並標示時間；中途停止的結果會標為「部分結果」，尚未計算的項目顯示「—」而不是 0。開啟本頁不會掃描、計算或刪除任何東西：第一次使用時是空的，按「全部重新整理」或執行各頁後才有資料。只在切到本頁或工作完成時讀取已存的結果。「全部重新整理」依序更新一鍵清理、開發專案產物、AI 模型與遊戲空間。同一掃描範圍完成兩次以上的掃描後，還會顯示總容量趨勢和增加最多的資料夾。
+
+[![儀表板顯示磁碟用量、清理指標、建議下一步與空間趨勢（示範資料）](docs/images/dashboard-zh-tw.png)](docs/images/dashboard-zh-tw.png)
 
 ### 安裝 v0.3.1
 
@@ -210,22 +225,25 @@ py -3.12 -m venv .venv
 
 ### 與常見磁碟分析工具比較
 
+✅ 有提供 · 🟡 部分提供或有條件 · ➖ 官方頁面未列出或未提供
+
 | 比較項目 | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
 | --- | --- | --- | --- | --- | --- |
-| 價格與授權 | 免費開源（GPL-3.0） | 個人免費／商用付費 | 免費開源（GPL） | 免費開源（MIT） | 免費／Pro 付費 |
-| 技術架構 | Python + Tk（重複比對用 Rust BLAKE3） | 原生 C++／Delphi | 原生 C++ | Rust + Tauri 2 | 原生（Windows） |
-| 支援平台 | 僅限 Windows 10／11 | 僅限 Windows | 僅限 Windows | Windows / macOS / Linux | 僅限 Windows |
-| 掃描引擎 | NTFS MFT 快掃（管理員）+ SQLite | NTFS MFT（極快） | 標準目錄走訪（較慢） | 原生多執行緒（極快） | NTFS MFT（快） |
-| 視覺化圖表 | 矩形圖、容量排行長條圖、堆疊分布圖 | 矩形圖 | 矩形圖 | 矩形圖、3D Galaxy 檢視 | 長條圖（矩形圖需 Pro） |
-| 重複檔案比對 | 完整多執行緒 BLAKE3 | 內建 | 無 | 內建（xxHash3） | 僅 Pro 版 |
-| 刪除風險提示 | 綠／橘／紅安全分級＋說明原因 | 無（使用者自行判斷） | 無（使用者自行判斷） | 無（使用者自行判斷） | 無（使用者自行判斷） |
-| 開發快取與建置產物 | 50+ 快取＋`node_modules` / `.venv` / `target` | 無 | 無 | 僅下載資料夾清理 | 無 |
-| 本機 AI 模型與 ComfyUI | HF / Ollama / LM Studio＋工作流引用核對 | 無 | 無 | 無 | 無 |
-| PC 遊戲空間專頁 | Steam / HoYoPlay / Epic / 獨立版＋搬移教學 | 無 | 無 | 無 | 無 |
-| 空間變化與清理計畫 | 自動基準比對＋依目標 GB 產生清單 | 無 | 無 | 無 | 歷史紀錄需 Pro |
-| 磁碟檢查本機執行 | 是（磁碟檢查功能 100% 本機執行） | 是 | 是 | 是 | 是 |
+| 價格與授權 | ✅ 免費開源（GPL-3.0），商用也免費 | 🟡 個人免費／商用付費 | ✅ 免費開源（GPL） | ✅ 免費開源（MIT），另有選購 Pro | 🟡 免費版限個人非商用 |
+| 技術架構 | Python + Tk（重複比對用 Rust BLAKE3） | 原生程式 | 原生 C++ | Rust + Tauri 2 | Windows 桌面程式 |
+| 支援平台 | 僅限 Windows 10／11 | ✅ Windows／macOS／Linux | 僅限 Windows | ✅ Windows／macOS／Linux | 僅限 Windows |
+| 掃描引擎 | ✅ NTFS MFT 快掃（管理員）+ SQLite | ✅ 直讀 NTFS MFT | ✅ 目錄掃描；2.5 起可選 NTFS MFT | ✅ 原生多執行緒 | ➖ 官方頁面未說明 |
+| 視覺化圖表 | ✅ 矩形圖、容量排行長條圖、堆疊分布圖 | ✅ 矩形圖 | ✅ 矩形圖 | ✅ 矩形圖、3D Galaxy 檢視 | ✅ 矩形圖 |
+| 重複檔案比對 | ✅ 完整內容 BLAKE3（多執行緒） | 🟡 比名稱／大小／日期，不比內容 | ✅ 有（可選雜湊演算法） | ✅ 有（xxHash3） | ➖ 免費版沒有（付費版有） |
+| **刪除風險分級** | ✅ **綠／橘／紅安全分級＋說明原因** | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 |
+| **開發快取與建置產物** | ✅ **50+ 快取＋`node_modules`／`.venv`／`target`** | ➖ 未列出 | 🟡 僅自訂清理指令 | ➖ 未列出 | ➖ 未列出 |
+| **本機 AI 模型與 ComfyUI** | ✅ **HF／Ollama／LM Studio＋工作流引用核對** | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 |
+| **PC 遊戲空間專頁** | ✅ **Steam／HoYoPlay／Epic／獨立版＋搬移教學** | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 | ➖ 未列出 |
+| 空間變化與清理計畫 | ✅ 自動基準比對＋依目標 GB 產生清單 | ➖ 未列出 | 🟡 可匯出掃描快照 | ➖ 未列出 | 🟡 快照比較需付費版 |
 
-> 若只需要極速通用掃描、3D 視覺化或 macOS／Linux 跨平台支援，**WizTree** 與 **DiskRaptor** 會更合適；若主要在 Windows 整理開發快取、本機 AI 模型與大型 PC 遊戲且希望先看安全建議，**Disk Inspector** 會更貼近需求。
+「未列出」指查證時（2026 年 11 月）所讀的官方頁面沒有寫到，不代表一定沒有。本表只比較上列工具；部分較新的開源工具也提供開發快取或 AI 模型清理。 資料來源：[WizTree](https://diskanalyzer.com/guide) · [WinDirStat](https://github.com/windirstat/windirstat) · [DiskRaptor](https://github.com/SunMe1977/DiskRaptor) · [TreeSize 版本比較](https://www.jam-software.com/treesize/editions.shtml)
+
+> 若主要需要通用磁碟掃描、3D 檢視，或要在 macOS／Linux 使用，WizTree 與 DiskRaptor 值得考慮；若主要在 Windows 整理開發快取、本機 AI 模型與 PC 遊戲且希望先看安全建議，Disk Inspector 會更貼近需求。
 
 ### 設計啟發
 

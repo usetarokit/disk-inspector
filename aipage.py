@@ -12,8 +12,8 @@ import aimodels
 import charts
 import engine
 import windows
-from devpages import (BG, INK, LEVELS, OFF, ON, CleanupReport, Page, chip, confirm, load_cache, pretty, save_cache,
-                      stamp, ui_font)
+from devpages import (BG, INK, LEVELS, OFF, ON, CleanupReport, Page, cache_partial, chip, confirm, load_cache, pretty,
+                      save_cache, show_cleanup_report, stamp, ui_font)
 from i18n import t
 
 
@@ -33,6 +33,7 @@ class AiModels(Page):
         self.checked = set()
         self.sort = ('size', True)
         self.loaded = False
+        self.partial = False
         self.find_button = ttk.Button(self.actions, text=t('ai.btn_rescan'), style='Primary.TButton', command=self.start)
         self.find_button.pack(side='right')
         legend = tk.Frame(self.frame, bg=BG)
@@ -92,15 +93,10 @@ class AiModels(Page):
         self.tree.bind('<<TreeviewSelect>>', lambda _: self.describe())
         self.tree.bind('<Double-1>', lambda _: self.reveal())
         when, data = load_cache('aimodels')
-        if isinstance(data, dict) and data.get('version') == 2:
+        models = aimodels.load_inventory(data)
+        if models is not None:
             self.loaded = True
-            models = []
-            for values in data.get('models', []):
-                try:
-                    models.append(aimodels.Model(**values))
-                except TypeError:
-                    continue
-            aimodels.mark_duplicates(models)
+            self.partial = cache_partial('aimodels')
             for model in models:
                 self.add(model)
             self.resort()
@@ -128,7 +124,8 @@ class AiModels(Page):
 
         def task():
             aimodels.find(drives, self.cancel, emit, lambda text: self.events.put(('status', text)))
-            self.save_inventory(collected)
+            self.partial = self.cancel.is_set()
+            self.save_inventory(collected, partial=self.partial)
             total = sum(model.size for model in collected)
             self.events.put(('status', t('ai.found_status', count=len(collected), size=pretty(total), when=stamp(time.time()))))
 
@@ -142,8 +139,8 @@ class AiModels(Page):
         self.resort()
 
     @staticmethod
-    def save_inventory(models):
-        save_cache('aimodels', {'version': 2, 'models': [model.to_json() for model in models]})
+    def save_inventory(models, *, partial=False):
+        save_cache('aimodels', {'version': 2, 'models': [model.to_json() for model in models]}, partial=partial)
 
     def handle(self, event, value):
         if event == 'status':
@@ -159,12 +156,12 @@ class AiModels(Page):
                 self.checked.discard(iid)
                 self.tree.delete(iid)
         elif event == 'report':
-            recycled, removed, errors, cleanup = value
+            recycled, removed, done, errors, cleanup = value
             aimodels.mark_duplicates(list(self.found.values()))
-            self.status.set(t('ai.removed_status', recycled=pretty(recycled), removed=pretty(removed),
-                              errors=len(errors)) + '\n' + cleanup.space_summary())
-            if errors:
-                messagebox.showinfo(t('ai.partial_remove_title'), '\n\n'.join(errors[:10]), parent=self.root)
+            headline = t('ai.removed_status', recycled=pretty(recycled), removed=pretty(removed), errors=len(errors))
+            self.status.set(headline + '\n' + cleanup.space_summary())
+            show_cleanup_report(self.root, self.px, headline, cleanup,
+                                [f'{pretty(size):>12}   {name}' for name, size in done], errors)
 
     def add(self, model):
         iid = self.tree.insert('', 'end', text='')
@@ -303,13 +300,13 @@ class AiModels(Page):
             if os.path.isdir(model.path):
                 os.startfile(model.path)
             else:
-                subprocess.Popen(['explorer.exe', f'/select,{model.path}'])
+                windows.reveal(model.path)
         except OSError as error:
             messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
     def delete(self):
         chosen = [(iid, self.found[iid]) for iid in self.checked if iid in self.found]
-        if not chosen or self.busy or self.app.job or self.app.cleanup_active:
+        if not chosen or self.cleanup_blocked():
             return
         total = sum(model.size for _, model in chosen)
         lines = []
@@ -330,7 +327,7 @@ class AiModels(Page):
         cleanup = CleanupReport('ai', [model.path for _, model in chosen])
 
         def task():
-            errors, recycled, removed = [], 0, 0
+            errors, done, recycled, removed = [], [], 0, 0
             cleanup.begin_space(model.path for _, model in chosen)
             for index, (iid, model) in enumerate(chosen):
                 if self.cancel.is_set():
@@ -350,6 +347,7 @@ class AiModels(Page):
                             windows.recycle(model.path, hwnd)
                         recycled += model.size
                     inventory.pop(iid)
+                    done.append((model.name, model.size))
                     cleanup.finish(index, model.size, ())
                     self.events.put(('removed', (iid, True)))
                 except engine.Cancelled:
@@ -359,9 +357,9 @@ class AiModels(Page):
                     errors.append(detail)
                     cleanup.finish(index, 0, (detail,))
                     self.events.put(('removed', (iid, False)))
-            self.save_inventory(inventory.values())
+            self.save_inventory(inventory.values(), partial=self.partial)
             cleanup.finish_space()
-            self.events.put(('report', (recycled, removed, errors, cleanup)))
+            self.events.put(('report', (recycled, removed, done, errors, cleanup)))
 
         if not self.app.job and self.run(task, cleanup=cleanup):
             self.delete_button.state(['disabled'])

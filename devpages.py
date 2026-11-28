@@ -68,13 +68,17 @@ def save_settings(**values):
         pass
 
 
-def save_cache(name, data):
+def save_cache(name, data, *, partial=False):
+    """partial marks results from a run the user stopped, so summaries do not treat them as complete."""
     pending = None
     try:
         DATA.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', dir=DATA, encoding='utf-8', delete=False) as stream:
             pending = Path(stream.name)
-            json.dump({'time': time.time(), 'data': data}, stream, ensure_ascii=False)
+            record = {'time': time.time(), 'data': data}
+            if partial:
+                record['partial'] = True
+            json.dump(record, stream, ensure_ascii=False)
         os.replace(pending, DATA / f'{name}.json')
     except OSError:
         return False
@@ -85,6 +89,13 @@ def save_cache(name, data):
             except OSError:
                 pass
     return True
+
+
+def cache_partial(name):
+    try:
+        return bool(json.loads((DATA / f'{name}.json').read_text(encoding='utf-8')).get('partial'))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def load_cache(name):
@@ -145,12 +156,21 @@ def confirm(root, px, title, heading, lines, warning, action_text):
     return answer['ok']
 
 
+def clock(seconds):
+    """1:05 or 1:02:05; the same in every language."""
+    minutes, seconds = divmod(max(0, int(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f'{hours}:{minutes:02}:{seconds:02}' if hours else f'{minutes}:{seconds:02}'
+
+
 class CleanupReport:
     def __init__(self, kind, items):
         self.kind = kind
         self.items = [{'target': item, 'status': 'not_started', 'bytes': 0, 'errors': []} for item in items]
         self.before = {}
         self.space_delta = {}
+        self.started = None
+        self.elapsed = None
 
     @staticmethod
     def free_space(roots):
@@ -163,6 +183,7 @@ class CleanupReport:
         return available
 
     def begin_space(self, paths, *, all_drives=False):
+        self.started = time.monotonic()
         roots = {windows.volume_root(path) for path in paths}
         roots.discard(None)
         if all_drives:
@@ -170,15 +191,22 @@ class CleanupReport:
         self.before = self.free_space(roots)
 
     def finish_space(self):
+        if self.started is not None:
+            self.elapsed = time.monotonic() - self.started
         after = self.free_space(self.before)
         self.space_delta = {root: free - self.before[root] for root, free in after.items()}
 
     def space_summary(self):
+        """Disk space each drive gained, and how long the whole cleanup took."""
         if not self.space_delta:
-            return t('cleanup.space_unavailable')
-        parts = [f'{root} {"+" if amount >= 0 else "−"}{pretty(abs(amount))}'
-                 for root, amount in self.space_delta.items()]
-        return t('cleanup.space_change', changes=' · '.join(parts))
+            text = t('cleanup.space_unavailable')
+        else:
+            parts = [f'{root} {"+" if amount >= 0 else "−"}{pretty(abs(amount))}'
+                     for root, amount in self.space_delta.items()]
+            text = t('cleanup.space_change', changes=' · '.join(parts))
+        if self.elapsed is not None:
+            text += ' ' + t('cleanup.took', elapsed=clock(self.elapsed))
+        return text
 
     def start(self, index):
         self.items[index]['status'] = 'incomplete'
@@ -198,7 +226,8 @@ class CleanupReport:
                 break
 
     def save(self):
-        return save_cache('last-cleanup', {'kind': self.kind, 'items': self.items, 'space_delta': self.space_delta})
+        return save_cache('last-cleanup', {'kind': self.kind, 'items': self.items, 'space_delta': self.space_delta,
+                                           'elapsed': None if self.elapsed is None else round(self.elapsed, 1)})
 
 
 class Page:
@@ -222,11 +251,25 @@ class Page:
         self.subtitle.pack(fill='x', pady=(2, 8))
         self.frame.bind('<Configure>', lambda event: self.subtitle.configure(wraplength=max(200, event.width - 8)))
         self.status = tk.StringVar()
+        self.timer = tk.StringVar()  # "Deleting · 0:12" while a cleanup runs
         self.root.after(100, self.poll)
 
     @property
     def busy(self):
         return self.worker is not None and self.worker.is_alive()
+
+    def cleanup_blocked(self):
+        """True, after saying why, when other work must end before this page may delete anything."""
+        if self.app.cleanup_active:
+            message = t('cleanup.busy_cleanup')
+        elif self.app.job == 'scan':
+            message = t('cleanup.busy_scan')
+        elif self.app.job or self.busy:
+            message = t('cleanup.busy_other')
+        else:
+            return False
+        messagebox.showinfo(t('quick.busy_title'), message, parent=self.root)
+        return True
 
     def run(self, task, *, cleanup=None):
         if self.busy or self.app.closing or (cleanup is not None and self.app.cleanup_active):
@@ -249,7 +292,16 @@ class Page:
         self.worker = threading.Thread(target=body, daemon=cleanup is None)
         self.worker.start()
         self.started()
+        if cleanup is not None:
+            self.tick_cleanup(time.monotonic())
         return True
+
+    def tick_cleanup(self, started):
+        if self.busy and self.cleanup_running and self.frame.winfo_exists():
+            self.timer.set(t('cleanup.elapsed_live', elapsed=clock(time.monotonic() - started)))
+            self.root.after(1000, lambda: self.tick_cleanup(started))
+        else:
+            self.timer.set('')  # the report says how long it took
 
     def poll(self):
         try:
@@ -261,6 +313,7 @@ class Page:
                     messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
                 elif event == 'idle':
                     self.finished()
+                    self.app.page_finished()
                 else:
                     self.handle(event, value)
         except queue.Empty:
@@ -273,7 +326,11 @@ class Page:
         bottom.pack(side='bottom', fill='x')
         self.progress = ttk.Progressbar(bottom, mode='indeterminate')
         self.progress.pack(fill='x', pady=(6, 4))
-        ttk.Label(bottom, textvariable=self.status, foreground=MUTED, wraplength=self.px(900)).pack(fill='x')
+        line = ttk.Frame(bottom)
+        line.pack(fill='x')
+        ttk.Label(line, textvariable=self.timer, foreground=INK).pack(side='right', anchor='n', padx=(12, 0))
+        ttk.Label(line, textvariable=self.status, foreground=MUTED, wraplength=self.px(860)).pack(
+            side='left', fill='x', expand=True)
         return bottom
 
     def started(self):
@@ -421,7 +478,8 @@ class QuickClean(Page):
         self.clean_button.state(['!disabled'])
         self.update_summary()
         save_cache('quick', {'measures': {key: asdict(value) for key, value in self.measures.items()},
-                             'checked': sorted(self.checked), 'touched': sorted(self.touched)})
+                             'checked': sorted(self.checked), 'touched': sorted(self.touched)},
+                   partial=self.cancel.is_set())
 
     def reason(self, target):
         return cleaners.can_clean(target, self.measures.get(target.key), self.admin)
@@ -578,14 +636,13 @@ class QuickClean(Page):
             if location.startswith('shell:') or os.path.isdir(location):
                 os.startfile(location)
             else:
-                import subprocess
-                subprocess.Popen(['explorer.exe', f'/select,{location}'])
+                windows.reveal(location)
         except OSError as error:
             messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 
     def clean(self):
         targets = [target for target in cleaners.CATALOG if target.key in self.checked and self.reason(target) is None]
-        if not targets or self.busy or self.app.job or self.app.cleanup_active:
+        if not targets or self.cleanup_blocked():
             return
         excluded = (str(self.app.index_directory),)
         previous_status = self.status.get()
@@ -610,7 +667,7 @@ class QuickClean(Page):
             self.root.after(10, lambda: self.confirm_cleanup(plans, previous_status))
             return
         self.status.set(previous_status)
-        if self.app.job or self.app.cleanup_active:
+        if self.cleanup_blocked():  # a scan or another cleanup started while the plan was being made
             return
         if not any(plan.files for plan in plans):
             details = [error for plan in plans for error in plan.errors]
@@ -684,6 +741,7 @@ class QuickClean(Page):
                     messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
                 elif event == 'idle':
                     self.finished()
+                    self.app.page_finished()
                     if getattr(self, 'pending_cleanup', None):
                         preview, self.pending_cleanup = self.pending_cleanup, None
                         self.root.after(0, lambda: self.confirm_cleanup(*preview))
@@ -704,28 +762,39 @@ class QuickClean(Page):
         lines = [f'{pretty(amount):>12}   {name}' + (t('quick.report_skipped', count=len(errors)) if errors else '')
                  for name, amount, errors in report]
         details = [error for _, _, errors in report for error in errors[:5]]
-        if details:
-            lines += ['', t('quick.report_examples'), *details[:20]]
-        dialog = tk.Toplevel(self.root)
-        dialog.title(t('quick.report_title'))
-        dialog.transient(self.root)
-        dialog.geometry(f'{self.px(760)}x{self.px(440)}')
-        dialog.minsize(self.px(520), self.px(280))
-        panel = ttk.Frame(dialog, padding=self.px(16))
-        panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text=t('quick.report_freed', freed=pretty(freed)), font=(ui_font(), 13, 'bold')).pack(anchor='w')
-        ttk.Label(panel, text=cleanup.space_summary(), wraplength=self.px(700)).pack(anchor='w', pady=(4, 0))
-        ttk.Button(panel, text=t('btn.close'), command=dialog.destroy).pack(side='bottom', anchor='e', pady=(8, 0))
-        box = ttk.Frame(panel)
-        box.pack(fill='both', expand=True, pady=(8, 0))
-        text = tk.Text(box, height=1, font=(ui_font(), BODY), bg=PANEL, fg=INK, wrap='none', padx=8, pady=8)
-        bar = ttk.Scrollbar(box, orient='vertical', command=text.yview)
-        text.configure(yscrollcommand=bar.set)
-        bar.pack(side='right', fill='y')
-        text.pack(fill='both', expand=True)
-        text.insert('1.0', '\n'.join(lines))
-        text.configure(state='disabled')
-        dialog.bind('<Escape>', lambda _: dialog.destroy())
+        show_cleanup_report(self.root, self.px, t('quick.report_freed', freed=pretty(freed)), cleanup, lines, details)
+
+
+def show_cleanup_report(root, px, headline, cleanup, lines, errors):
+    """The one window every cleanup ends with: what was done, the space and time it took, then what was not done."""
+    dialog = tk.Toplevel(root)
+    dialog.title(t('quick.report_title'))
+    dialog.transient(root)
+    dialog.geometry(f'{px(760)}x{px(440)}')
+    dialog.minsize(px(520), px(280))
+    panel = ttk.Frame(dialog, padding=px(16))
+    panel.pack(fill='both', expand=True)
+    ttk.Label(panel, text=headline, font=(ui_font(), 13, 'bold'), wraplength=px(720)).pack(anchor='w')
+    ttk.Label(panel, text=cleanup.space_summary(), wraplength=px(720)).pack(anchor='w', pady=(4, 0))
+    if errors:
+        ttk.Label(panel, text=t('cleanup.report_not_done', count=len(errors)), foreground='#8a2b0c',
+                  font=(ui_font(), BODY, 'bold')).pack(anchor='w', pady=(6, 0))
+    close = ttk.Button(panel, text=t('btn.close'), command=dialog.destroy)
+    close.pack(side='bottom', anchor='e', pady=(8, 0))
+    close.focus_set()
+    if errors:
+        lines = [*lines, '', t('quick.report_examples'), *errors[:20]] if lines else list(errors[:20])
+    box = ttk.Frame(panel)
+    box.pack(fill='both', expand=True, pady=(8, 0))
+    text = tk.Text(box, height=1, font=(ui_font(), BODY), bg=PANEL, fg=INK, wrap='none', padx=8, pady=8)
+    bar = ttk.Scrollbar(box, orient='vertical', command=text.yview)
+    text.configure(yscrollcommand=bar.set)
+    bar.pack(side='right', fill='y')
+    text.pack(fill='both', expand=True)
+    text.insert('1.0', '\n'.join(lines))
+    text.configure(state='disabled')
+    dialog.bind('<Escape>', lambda _: dialog.destroy())
+    return dialog
 
 
 class ProjectArtifacts(Page):
@@ -747,6 +816,7 @@ class ProjectArtifacts(Page):
         self.days = tk.StringVar(value=str(settings.get('stale_days', 30)))
         self.found = {}
         self.checked = set()
+        self.partial = False
         self.sort = ('size', True)
         self.stop_button = ttk.Button(self.actions, text=t('btn.stop'), command=self.cancel.set)
         self.stop_button.pack(side='right')
@@ -812,6 +882,7 @@ class ProjectArtifacts(Page):
         self.status.set(t('projects.status_initial'))
         when, data = load_cache('projects')
         if data:
+            self.partial = cache_partial('projects')
             for values in data.get('items', []):
                 try:
                     item = projects.Artifact(**values)
@@ -837,7 +908,7 @@ class ProjectArtifacts(Page):
 
     def remember(self):
         save_cache('projects', {'root': self.root_path.get(),
-                                'items': [asdict(item) for item in self.found.values()]})
+                                'items': [asdict(item) for item in self.found.values()]}, partial=self.partial)
 
     def stale_days(self):
         try:
@@ -904,6 +975,7 @@ class ProjectArtifacts(Page):
             self.render(iid)
             self.update_summary()
         elif event == 'done':
+            self.partial = self.cancel.is_set()
             self.resort()
             self.remember()
             count = len(self.found)
@@ -916,12 +988,12 @@ class ProjectArtifacts(Page):
                 self.tree.delete(iid)
             self.update_summary()
         elif event == 'report':
-            freed, errors, cleanup = value
+            freed, done, errors, cleanup = value
             self.remember()
-            self.status.set(t('projects.delete_done', freed=pretty(freed), errors=len(errors))
-                            + '\n' + cleanup.space_summary())
-            if errors:
-                messagebox.showinfo(t('projects.partial_delete_title'), '\n\n'.join(errors[:10]), parent=self.root)
+            headline = t('projects.delete_done', freed=pretty(freed), errors=len(errors))
+            self.status.set(headline + '\n' + cleanup.space_summary())
+            show_cleanup_report(self.root, self.px, headline, cleanup,
+                                [f'{pretty(size):>12}   {path}' for path, size in done], errors)
 
     def render(self, iid):
         item = self.found[iid]
@@ -1042,7 +1114,7 @@ class ProjectArtifacts(Page):
 
     def delete(self):
         chosen = [(iid, item) for iid, item in self.found.items() if item.path in self.checked]
-        if not chosen or self.busy or self.app.job or self.app.cleanup_active:
+        if not chosen or self.cleanup_blocked():
             return
         total = sum(item.size for _, item in chosen)
         heavy = sum(1 for _, item in chosen if item.heavy)
@@ -1060,6 +1132,7 @@ class ProjectArtifacts(Page):
 
         def task():
             errors = []
+            done = []
             freed = 0
             cleanup.begin_space(item.path for _, item in chosen)
             save_cache('projects', {})
@@ -1071,10 +1144,12 @@ class ProjectArtifacts(Page):
                 previous_errors = len(errors)
                 ok = projects.delete(item.path, errors)
                 freed += item.size if ok else 0
+                if ok:
+                    done.append((item.path, item.size))
                 cleanup.finish(index, item.size if ok else 0, errors[previous_errors:])
                 self.events.put(('deleted', (iid, ok)))
             cleanup.finish_space()
-            self.events.put(('report', (freed, errors, cleanup)))
+            self.events.put(('report', (freed, done, errors, cleanup)))
 
         if self.run(task, cleanup=cleanup):
             self.delete_button.state(['disabled'])

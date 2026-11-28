@@ -2,6 +2,7 @@
 
 import ctypes as ct
 import hashlib
+import json
 import os
 import queue
 import sqlite3
@@ -767,6 +768,61 @@ def prune_baselines(directory, roots, keep=BASELINE_KEEP):
             pass
 
 
+TREND_DEPTH = 4  # scan root plus three folder levels, e.g. C:\Users\name\Downloads
+TREND_MINIMUM = 1024 ** 2  # smaller folders cannot matter in a "grew the most" list
+
+
+def trends_dir(directory):
+    return Path(directory) / 'trends'
+
+
+def save_trend_summary(connection, directory, scan_date):
+    """Store the total and per-folder sizes of one scan in a small file for the dashboard.
+
+    The folders table already holds each folder's total, so only the top levels are read,
+    never the file list. A folder above the deepest level counts only what its listed
+    subfolders do not, so no byte appears twice.
+    """
+    roots = scan_roots(connection)
+    if not roots:
+        return None
+    folder = trends_dir(directory)
+    scope = scope_hash(roots)
+    target = folder / f'{scope}-{scan_date}.json'
+    if target.is_file():
+        return target
+    rows = connection.execute('''
+        WITH RECURSIVE top(path, parent, size, depth) AS (
+            SELECT path, parent, size, 1 FROM folders WHERE parent IS NULL
+            UNION ALL
+            SELECT f.path, f.parent, f.size, top.depth + 1 FROM folders f JOIN top ON f.parent = top.path
+            WHERE top.depth < ?)
+        SELECT path, parent, size, depth FROM top''', (TREND_DEPTH,)).fetchall()
+    own = {row[0]: row[2] for row in rows}
+    total = 0
+    for path, parent, size, depth in rows:
+        if depth == 1:
+            total += size
+        elif parent in own:
+            own[parent] -= size
+    record = {'version': 1, 'captured': scan_date, 'total': total,
+              'folders': {path: size for path, size in own.items() if size >= TREND_MINIMUM}}
+    folder.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix('.tmp')
+    try:
+        temp.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+    saved = sorted(folder.glob(f'{scope}-*.json'), key=lambda path: int(path.stem.rsplit('-', 1)[1]), reverse=True)
+    for old in saved[BASELINE_KEEP:]:
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return target
+
+
 def auto_save_baseline(db_path, directory, scan_date, cancel=None):
     """Persist a compact baseline snapshot for a completed scan, keeping the latest N per scope."""
     if not db_path or not Path(db_path).is_file() or not scan_date:
@@ -776,6 +832,10 @@ def auto_save_baseline(db_path, directory, scan_date, cancel=None):
         roots = scan_roots(connection)
         if not roots:
             return None
+        try:
+            save_trend_summary(connection, directory, scan_date)
+        except (OSError, sqlite3.Error):
+            pass  # the trend is optional; the baseline below must still be saved
         folder = baselines_dir(directory)
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / f'auto-{scope_hash(roots)}-{scan_date}.diskscan'

@@ -18,7 +18,10 @@ DAY = 86400
 SKIP = {'.git', '.hg', '.svn', '$recycle.bin', 'system volume information', 'windows', 'program files',
         'program files (x86)', 'programdata', 'appdata', 'recovery', '.cache', 'site-packages',
         'steamapps', 'steamlibrary', 'epic games', 'xboxgames', 'windowsapps', 'riot games', '$windows.~bt',
-        '.nuget', '.gradle', '.m2', '.cargo', '.rustup', '.vscode', '.cursor', 'go', 'scoop'}
+        '.nuget', '.gradle', '.m2', '.cargo', '.rustup', '.vscode', '.cursor', 'go', 'scoop',
+        # Package managers' own stores: their packages ship package.json and node_modules, but they are not
+        # the user's projects, and the manager rewrites them behind our back (bun renames its cache entries).
+        '.bun', '.npm', '.pnpm-store', '.yarn', '.deno', '.pub-cache', '.nvm', '.volta', 'node_modules'}
 CODE_FOLDERS = ('dev', 'code', 'src', 'source', 'repos', 'projects', 'project', 'git', 'github', 'gitlab',
                 'work', 'workspace', 'workspaces', 'sandbox', 'apps', 'web')
 
@@ -203,6 +206,9 @@ def still_artifact(path):
 
 def delete(path, errors):
     """Permanently delete a verified artifact folder. Links inside are removed, never followed."""
+    if not os.path.lexists(extended(path)):
+        errors.append(t('projects.err_gone', path=path))
+        return False
     if not still_artifact(path):
         errors.append(t('projects.err_not_artifact', path=path))
         return False

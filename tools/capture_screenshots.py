@@ -1,6 +1,6 @@
 """Generate anonymized, populated screenshots of Disk Inspector for all 8 locales.
 
-Captures 4 pages per locale (quick-clean, projects, ai-models, games) with made-up demo data,
+Captures 5 pages per locale (dashboard, quick-clean, projects, ai-models, games) with made-up demo data,
 using an isolated temporary LOCALAPPDATA so real user data and paths never appear.
 
 Usage (from the repo root):
@@ -35,6 +35,7 @@ os.environ['LOCALAPPDATA'] = str(TMP_ROOT)
 
 import aimodels
 import cleaners
+import dashboard
 import devpages
 import games
 import i18n
@@ -44,6 +45,14 @@ import app as disk_app
 from i18n import t
 
 updates.due = lambda now=None: False  # never contact tarokit.com while taking screenshots
+
+
+def refuse_real_scan(*args, **kwargs):
+    # A demo cache the app does not accept would make a page search this PC and put real paths in a screenshot.
+    raise RuntimeError('screenshot run tried to read this PC; update the demo data to the current cache format')
+
+
+aimodels.find = games.find = projects.find = cleaners.measure = refuse_real_scan
 
 GB = 1024 ** 3
 MB = 1024 ** 2
@@ -145,13 +154,13 @@ def make_aimodels_cache():
     rows = [
         aimodels.Model('Hugging Face', 'black-forest-labs/FLUX.1-dev', cat_model, int(23.8 * GB), NOW - 12 * DAY,
                        r'C:\Users\dev\.cache\huggingface\hub\models--black-forest-labs--FLUX.1-dev', 'recycle', t('ai.note_hf')),
-        aimodels.Model('ComfyUI / SD', 'flux1-dev-fp8.safetensors', t('verdict.comfy.diffusion_models'), int(11.9 * GB), NOW - 18 * DAY,
-                       r'D:\AI\ComfyUI\models\diffusion_models\flux1-dev-fp8.safetensors', 'recycle',
-                       t('ai.note_comfy', root=r'D:\AI\ComfyUI\models')),
         aimodels.Model('ComfyUI / SD', 'flux1-dev-fp8.safetensors', t('verdict.comfy.diffusion_models'), int(11.9 * GB), NOW - 45 * DAY,
+                       r'D:\AI\ComfyUI\models\diffusion_models\flux1-dev-fp8.safetensors', 'recycle',
+                       t('ai.note_comfy', root=r'D:\AI\ComfyUI\models'), digest='demo:flux', file_id=[1, 1]),
+        aimodels.Model('ComfyUI / SD', 'flux1-dev-fp8.safetensors', t('verdict.comfy.diffusion_models'), int(11.9 * GB), NOW - 18 * DAY,
                        r'D:\AI\StabilityMatrix\Models\DiffusionModels\flux1-dev-fp8.safetensors', 'recycle',
                        t('ai.note_comfy', root=r'D:\AI\StabilityMatrix\Models'),
-                       duplicate_of=r'D:\AI\ComfyUI\models\diffusion_models\flux1-dev-fp8.safetensors'),
+                       digest='demo:flux', file_id=[1, 2]),
         aimodels.Model('Ollama', 'qwen2.5-coder:32b', cat_model, int(19.8 * GB), NOW - 4 * DAY,
                        r'C:\Users\dev\.ollama\models\manifests\registry.ollama.ai\library\qwen2.5-coder\32b', 'ollama',
                        t('ai.note_ollama', tag='qwen2.5-coder:32b', root=r'C:\Users\dev\.ollama\models'),
@@ -159,13 +168,13 @@ def make_aimodels_cache():
         aimodels.Model('LM Studio', 'Meta-Llama-3.1-8B-Instruct-Q6_K.gguf', cat_model, int(6.6 * GB), NOW - 26 * DAY,
                        r'C:\Users\dev\.lmstudio\models\lmstudio-community\Meta-Llama-3.1-8B-Instruct-GGUF\Meta-Llama-3.1-8B-Instruct-Q6_K.gguf',
                        'recycle', t('ai.note_lmstudio')),
-        aimodels.Model('ComfyUI / SD', 'sd_xl_base_1.0.safetensors', t('verdict.comfy.checkpoints'), int(6.94 * GB), NOW - 62 * DAY,
-                       r'D:\AI\ComfyUI\models\checkpoints\sd_xl_base_1.0.safetensors', 'recycle',
-                       t('ai.note_comfy', root=r'D:\AI\ComfyUI\models')),
         aimodels.Model('ComfyUI / SD', 'sd_xl_base_1.0.safetensors', t('verdict.comfy.checkpoints'), int(6.94 * GB), NOW - 91 * DAY,
+                       r'D:\AI\ComfyUI\models\checkpoints\sd_xl_base_1.0.safetensors', 'recycle',
+                       t('ai.note_comfy', root=r'D:\AI\ComfyUI\models'), digest='demo:sdxl', file_id=[1, 3]),
+        aimodels.Model('ComfyUI / SD', 'sd_xl_base_1.0.safetensors', t('verdict.comfy.checkpoints'), int(6.94 * GB), NOW - 62 * DAY,
                        r'D:\AI\ComfyUI_backup\models\checkpoints\sd_xl_base_1.0.safetensors', 'recycle',
                        t('ai.note_comfy', root=r'D:\AI\ComfyUI_backup\models'),
-                       duplicate_of=r'D:\AI\ComfyUI\models\checkpoints\sd_xl_base_1.0.safetensors'),
+                       digest='demo:sdxl', file_id=[1, 4]),
         aimodels.Model('Ollama', 'llama3.2:latest', cat_model, int(2.02 * GB), NOW - 8 * DAY,
                        r'C:\Users\dev\.ollama\models\manifests\registry.ollama.ai\library\llama3.2\latest', 'ollama',
                        t('ai.note_ollama', tag='llama3.2:latest', root=r'C:\Users\dev\.ollama\models'),
@@ -179,7 +188,7 @@ def make_aimodels_cache():
         aimodels.Model('Hugging Face', 'wikimedia/wikipedia', cat_ds, int(4.45 * GB), NOW - 40 * DAY,
                        r'C:\Users\dev\.cache\huggingface\hub\datasets--wikimedia--wikipedia', 'recycle', t('ai.note_hf')),
     ]
-    return [m.to_json() for m in rows]
+    return {'version': 2, 'models': [m.to_json() for m in rows]}
 
 
 def make_games_cache():
@@ -213,6 +222,32 @@ def make_games_cache():
                    r'D:\SteamLibrary\steamapps\common\Hollow Knight Silksong'),
     ]
     return [g.to_json() for g in rows]
+
+
+def make_cleanup_cache():
+    return {'kind': 'quick', 'space_delta': {}, 'items': [
+        {'target': key, 'status': 'completed', 'bytes': int(size * GB), 'errors': []}
+        for key, size in (('npm', 2.9), ('pip', 3.1), ('user_temp', 1.4))]}
+
+
+def demo_dashboard():
+    """Drive sizes and the space trend come from this PC otherwise, so both are replaced with demo values."""
+    dashboard.Dashboard.drives = lambda self: [
+        {'root': root, 'total': total * GB, 'free': free * GB, 'ratio': (total - free) / total}
+        for root, total, free in (('C:\\', 953, 86), ('D:\\', 1863, 612))]
+
+    def load_trend(self):
+        self.trend_key = ('first', 'second', 'third')
+        stamps = [int((NOW - days * DAY) * 1e9) for days in (30, 14, 0)]
+        self.trend_result = {
+            'points': list(zip(stamps, (int(1795 * GB), int(1938 * GB), int(2118 * GB)))),
+            'since': stamps[1],
+            'growth': [(r'D:\SteamLibrary\steamapps\common', int(128.6 * GB)),
+                       (r'C:\Users\dev\.cache\huggingface', int(26.1 * GB)),
+                       (r'D:\code\comfy-video-tools\.venv', int(4.8 * GB))],
+        }
+
+    dashboard.Dashboard.load_trend = load_trend
 
 
 class BITMAPINFOHEADER(ct.Structure):
@@ -286,7 +321,7 @@ def write_caches_for_locale(locale_code: str):
     devpages.SETTINGS = devpages.DATA / 'settings.json'
     devpages.DATA.mkdir(parents=True, exist_ok=True)
     devpages.SETTINGS.write_text(json.dumps({'language': locale_code, 'stale_days': 30}, ensure_ascii=False), encoding='utf-8')
-    for name, payload in (('quick', make_quick_cache()), ('projects', make_projects_cache()), ('aimodels', make_aimodels_cache()), ('games', make_games_cache())):
+    for name, payload in (('quick', make_quick_cache()), ('projects', make_projects_cache()), ('aimodels', make_aimodels_cache()), ('games', make_games_cache()), ('last-cleanup', make_cleanup_cache())):
         (devpages.DATA / f'{name}.json').write_text(json.dumps({'time': NOW, 'data': payload}, ensure_ascii=False), encoding='utf-8')
 
 
@@ -301,6 +336,11 @@ def capture_locale(locale_code: str):
     pump(root, 0.5)
 
     results = {}
+    # Dashboard (the start page)
+    app.show('dashboard')
+    pump(root, 0.8)
+    results['dashboard'] = capture_window(root, OUT_DIR / f'dashboard-{locale_code}.png')
+
     # 1. Quick Clean page
     app.show('quick')
     quick_page = app.pages['quick']
@@ -362,6 +402,8 @@ def capture_locale(locale_code: str):
 
 # README images: (website file, docs/images file)
 DOCS_COPIES = (
+    ('dashboard-zh-tw.png', 'dashboard-zh-tw.png'),
+    ('dashboard-en.png', 'dashboard-en.png'),
     ('quick-clean-zh-tw.png', 'quick-clean.png'),
     ('quick-clean-en.png', 'quick-clean-en.png'),
     ('projects-zh-tw.png', 'projects-zh-tw.png'),
@@ -384,6 +426,7 @@ def main():
         ct.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
         pass
+    demo_dashboard()
     locales = [code for code, _ in i18n.SUPPORTED_LOCALES]
     if args.locales:
         wanted = [code.strip() for code in args.locales.split(',') if code.strip()]

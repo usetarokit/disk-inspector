@@ -1,7 +1,6 @@
 """Visual PC game library page with per-game storage charts and drive-move guides."""
 
 import os
-import subprocess
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -9,6 +8,7 @@ from tkinter import messagebox, ttk
 import charts
 import games
 import gametitles
+import windows
 from devpages import BG, INK, LINE, MUTED, PANEL, Page, load_cache, pretty, save_cache, stamp, ui_font
 from i18n import t
 
@@ -163,7 +163,7 @@ class GameLibrary(Page):
 
         def task():
             games.find(drives, self.cancel, emit, lambda text: self.events.put(('status', text)))
-            save_cache('games', [game.to_json() for game in collected])
+            save_cache('games', [game.to_json() for game in collected], partial=self.cancel.is_set())
             total = sum(game.size for game in collected)
             self.events.put(('status', t('games.found_status', count=len(collected), size=pretty(total), when=stamp(time.time()))))
 
@@ -513,7 +513,7 @@ class GameLibrary(Page):
             if os.path.isdir(game.path):
                 os.startfile(game.path)
             else:
-                subprocess.Popen(['explorer.exe', f'/select,{game.path}'])
+                windows.reveal(game.path)
         except OSError as error:
             messagebox.showerror(t('dialog.cannot_open'), str(error), parent=self.root)
 

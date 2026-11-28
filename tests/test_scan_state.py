@@ -28,6 +28,7 @@ class ScanStateTests(unittest.TestCase):
         state.session_scan = None
         state.pending_scope = ('custom', str(self.directory))
         state.scan_started = time.monotonic()
+        state.scan_fast, state.scan_previous = True, None
         state.mode, state.root, state.status = 'all', Mock(), Mock()
         state.schedule_auto_baseline = Mock()
         self.state = state
@@ -68,6 +69,21 @@ class ScanStateTests(unittest.TestCase):
         self.assertEqual(app.read_scan_metadata(self.directory)['database'], self.pending.name)
         self.assertFalse(self.previous.exists())
         self.state.schedule_auto_baseline.assert_called_once()
+
+    def test_full_scan_records_how_long_it_took_for_the_next_one(self):
+        self.state.scan_started = time.monotonic() - 65
+        self.state.finish_scan(self.pending, (4, 40, 0, False, 'C:\\', {}))
+        meta = app.read_scan_metadata(self.directory)
+        self.assertAlmostEqual(meta['elapsed'], 65, delta=2)
+        self.assertEqual(app.previous_scan_seconds(meta, 'C:\\', True), meta['elapsed'])
+        # Another scope or method, a stopped scan, or a scan saved before timings existed: nothing to compare.
+        self.assertIsNone(app.previous_scan_seconds(meta, 'D:\\', True))
+        self.assertIsNone(app.previous_scan_seconds(meta, 'C:\\', False))
+        self.assertIsNone(app.previous_scan_seconds(dict(meta, partial=True), 'C:\\', True))
+        self.assertIsNone(app.previous_scan_seconds(self.original, 'C:\\', True))
+
+    def test_clock_reads_minutes_and_hours(self):
+        self.assertEqual([app.clock(s) for s in (0, 5, 65, 3725)], ['0:00', '0:05', '1:05', '1:02:05'])
 
 
 @unittest.skipUnless(os.name == 'nt', 'Windows path normalization')

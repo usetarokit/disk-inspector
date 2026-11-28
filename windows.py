@@ -144,10 +144,29 @@ def download_folders():
 
 
 def reveal(path, directory=False):
+    """Open a folder, or open the folder holding a file with that file selected."""
     if directory:
         os.startfile(path)
-    else:
-        subprocess.Popen(['explorer.exe', f'/select,{path}'])
+        return
+    path = os.path.abspath(path)
+    if not os.path.lexists(path):
+        raise FileNotFoundError(2, os.strerror(2), path)
+    # Ask the shell directly. Passing "/select,<path>" to explorer.exe breaks on paths with spaces:
+    # the argument gets quoted as a whole, Explorer ignores it and opens its default folder instead.
+    shell32 = ct.windll.shell32
+    shell32.ILCreateFromPathW.restype = ct.c_void_p
+    shell32.ILCreateFromPathW.argtypes = [ct.c_wchar_p]
+    shell32.SHOpenFolderAndSelectItems.argtypes = [ct.c_void_p, ct.c_uint, ct.c_void_p, ct.c_ulong]
+    shell32.ILFree.argtypes = [ct.c_void_p]
+    item = shell32.ILCreateFromPathW(path)
+    if item:
+        try:
+            ct.windll.ole32.CoInitialize(None)
+            if shell32.SHOpenFolderAndSelectItems(item, 0, None, 0) == 0:
+                return
+        finally:
+            shell32.ILFree(item)
+    subprocess.Popen(f'explorer.exe /select,"{path}"')  # explorer parses its own command line
 
 
 def method(pointer, index, *types):

@@ -26,6 +26,7 @@ import aipage
 import charts
 import cleaners
 import comfy
+import dashboard
 import devpages
 import engine
 import gamespage
@@ -45,7 +46,7 @@ TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = i18n.resource_path('assets')
 PAGE = 250
-PAGE_KEYS = {'quick', 'projects', 'ai', 'games', 'about'}
+PAGE_KEYS = {'dashboard', 'quick', 'projects', 'ai', 'games', 'about'}
 VIZ_MODES = {'types', 'age', 'models', 'large', 'dupes', 'downloads', 'old', 'all', 'growth', 'plan'}
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
                   verdict.RED: ('#8b1d1d', '#fdeceb')}
@@ -90,6 +91,7 @@ def modes():
 
 def page_titles():
     return {
+        'dashboard': t('nav.dashboard'),
         'quick': t('nav.quick'),
         'projects': t('nav.projects'),
         'ai': t('nav.ai'),
@@ -100,6 +102,7 @@ def page_titles():
 
 def navigation():
     return (
+        (None, ('dashboard',)),
         (t('nav.section.clean'), ('quick', 'projects', 'ai', 'models', 'games')),
         (t('nav.section.analyze'), ('overview', 'large', 'dupes', 'downloads', 'old', 'types', 'age', 'growth', 'plan', 'all', 'issues')),
     )
@@ -185,6 +188,17 @@ def pretty(size):
         amount /= 1024
 
 
+clock = devpages.clock
+
+
+def previous_scan_seconds(meta, scope, fast):
+    """How long the last complete scan of the same scope and method took, if it was recorded."""
+    if not meta or meta.get('partial') or meta.get('scope') != scope or meta.get('fast') != fast:
+        return None
+    elapsed = meta.get('elapsed')
+    return elapsed if type(elapsed) in (int, float) and elapsed > 0 else None
+
+
 def date(value):
     try:
         return datetime.fromtimestamp(value / 1_000_000_000).strftime('%Y-%m-%d')
@@ -241,24 +255,36 @@ def show_splash(root):
     return splash
 
 
-def launch_with_splash(root, index_directory, start_page='quick', start_scope=None):
+SPLASH_SECONDS = 2.0  # shortest time the splash stays up
+
+
+def launch_with_splash(root, index_directory, start_page='dashboard', start_scope=None):
     root.withdraw()
     splash = show_splash(root)
     started = time.monotonic()
 
     def reveal():
+        root.update_idletasks()
+        root.attributes('-alpha', 1.0)
         splash.destroy()
-        root.deiconify()
 
     def initialize():
         try:
-            App(root, index_directory, start_page=start_page, start_scope=start_scope)
+            app = App(root, index_directory, start_page=start_page, start_scope=start_scope)
         except Exception as error:
             splash.destroy()
             messagebox.showerror(t('app.startup_failed'), str(error), parent=root)
             root.destroy()
             return
-        remaining = max(0, round((0.8 - (time.monotonic() - started)) * 1000))
+        # A withdrawn window has no size, so pages that draw to its width would only draw once it is shown.
+        # Map it fully transparent behind the splash instead, and let the first page finish drawing there.
+        splash.attributes('-topmost', True)
+        root.attributes('-alpha', 0.0)
+        root.deiconify()
+        root.update()
+        app.settle()
+        root.update()
+        remaining = max(0, round((SPLASH_SECONDS - (time.monotonic() - started)) * 1000))
         root.after(remaining, reveal)
 
     root.after(40, initialize)
@@ -321,7 +347,7 @@ class AboutPage:
 
 
 class App:
-    def __init__(self, root, index_directory, *, start_page='quick', start_scope=None):
+    def __init__(self, root, index_directory, *, start_page='dashboard', start_scope=None):
         self.root = root
         self.index_directory = Path(index_directory)
         self.database = None
@@ -353,7 +379,7 @@ class App:
         self.closing = False
         self.close_prompt = False
         self.mode = 'overview'
-        self.active_page = 'quick'
+        self.active_page = 'dashboard'
         self.page = 0
         self.sort = ('size', True)
         self.folder = self.file_folder = self.type_filter = self.age_filter = None
@@ -418,7 +444,7 @@ class App:
         self.restore_models()
         if start_scope and start_scope in [path for path, _ in self.drive_list]:
             self.scope.set(start_scope)
-        target_page = start_page if start_page in (PAGE_KEYS | set(modes())) else 'quick'
+        target_page = start_page if start_page in (PAGE_KEYS | set(modes())) else 'dashboard'
         self.show(target_page)
         self.root.after(80, self.poll)
         self.root.after(4000, self.auto_update_check)
@@ -494,9 +520,10 @@ class App:
         p_titles = page_titles()
         m_titles = modes()
         for section, keys in navigation():
-            header = tk.Label(nav_items, text=section, bg=NAV, fg='#c0adcc', font=(font, 9), anchor='w')
-            header.pack(fill='x', padx=unit(16), pady=(unit(10), unit(2)))
-            header.bind('<MouseWheel>', scroll_navigation)
+            if section:
+                header = tk.Label(nav_items, text=section, bg=NAV, fg='#c0adcc', font=(font, 9), anchor='w')
+                header.pack(fill='x', padx=unit(16), pady=(unit(10), unit(2)))
+                header.bind('<MouseWheel>', scroll_navigation)
             for key in keys:
                 title = p_titles.get(key) or m_titles[key][0]
                 item = tk.Button(nav_items, text=title, anchor='w', padx=unit(15), bg=NAV, fg='#f0eaf5',
@@ -909,6 +936,9 @@ class App:
         self.scan_started = time.monotonic()
         self.scan_method = t('status.preparing_scan')
         fast = self.fast_scan.get()
+        self.scan_fast = fast
+        self.scan_previous = previous_scan_seconds(read_scan_metadata(self.index_directory), ', '.join(roots), fast)
+        self.scan_detail = t('status.preparing_scan_ellipsis')
         self.folder = None
         self.metrics[0].set('0')
         self.metrics[1].set(pretty(0))
@@ -932,8 +962,30 @@ class App:
             finally:
                 connection.close()
         self.launch('scan', t('status.preparing_scan_ellipsis'), task)
+        self.tick_scan()
         self.fast_check.state(['disabled'])
         self.show('all' if self.mode == 'overview' else self.mode)
+
+    def scan_clock(self):
+        text = t('status.scan_elapsed', elapsed=clock(time.monotonic() - self.scan_started))
+        if self.scan_previous:
+            text += ' · ' + t('status.scan_previous', previous=clock(self.scan_previous))
+        return text
+
+    def show_scan_status(self):
+        if self.cancel.is_set():
+            return
+        if self.job == 'scan':
+            self.status.set(f'{self.scan_clock()} · {self.scan_detail}')
+        elif self.job == 'cleanup':
+            elapsed = t('cleanup.elapsed_live', elapsed=clock(time.monotonic() - self.cleanup_started))
+            self.status.set(f'{elapsed} · {self.cleanup_detail}')
+
+    def tick_scan(self):
+        """Keep the elapsed time moving even while a stage reports nothing (reading the MFT, say)."""
+        if self.job in ('scan', 'cleanup') and not self.closing:
+            self.show_scan_status()
+            self.root.after(1000, self.tick_scan)
 
     def start_compare(self):
         if self.job or self.db is None:
@@ -1000,6 +1052,7 @@ class App:
                 self.on_update_result(*value)
                 continue
             if event == 'auto_baseline_saved':
+                self.page_finished()
                 if self.mode == 'growth':
                     self.refresh_growth_baselines()
                     if self.baseline_info is None and self.growth_baselines and not self.job:
@@ -1019,8 +1072,8 @@ class App:
                 root, message, selected = value
                 if selected:
                     self.scan_method = message
-                if not self.cancel.is_set():
-                    self.status.set(f'{root} · {message}')
+                self.scan_detail = f'{root} · {message}'
+                self.show_scan_status()
             elif event == 'progress':
                 if self.cancel.is_set():
                     continue
@@ -1030,11 +1083,13 @@ class App:
                     self.metrics[1].set(pretty(second))
                     now = time.monotonic()
                     rate = first / max(1, now - self.scan_started)
-                    self.status.set(t('status.scan_progress', method=self.scan_method, rate=rate, skipped=third, path=path))
+                    self.scan_detail = t('status.scan_progress', method=self.scan_method, rate=rate, skipped=third, path=path)
+                    self.show_scan_status()
                 elif self.job == 'compare':
                     self.status.set(t('status.compare_progress', checked=first, groups=second, path=path))
                 elif self.job == 'cleanup':
-                    self.status.set(t('status.cleanup_progress', current=first, total=second, path=path))
+                    self.cleanup_detail = t('status.cleanup_progress', current=first, total=second, path=path)
+                    self.show_scan_status()
                 elif self.job == 'plan':
                     self.status.set(t('status.plan_progress', current=first, total=second, reclaimed=pretty(third), path=path))
             else:
@@ -1100,10 +1155,9 @@ class App:
                 self.dupe_summary, self.dupe_issues = None, []
                 self.plan_info = self.baseline_info = None
             self.update_scope()
-            self.status.set(t('status.cleanup_done', moved=moved, errors=len(errors))
-                            + '\n' + cleanup.space_summary())
-            if errors:
-                messagebox.showinfo(t('dialog.unmoved_files'), '\n\n'.join(errors[:8]), parent=self.root)
+            headline = t('status.cleanup_done', moved=moved, errors=len(errors))
+            self.status.set(headline + '\n' + cleanup.space_summary())
+            devpages.show_cleanup_report(self.root, lambda units: px(self.root, units), headline, cleanup, [], errors)
             self.page = 0
         if event == 'cancelled':
             self.status.set(t('status.cancelled'))
@@ -1112,6 +1166,7 @@ class App:
             messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
         self.update_cards()
         self.refresh()
+        self.page_finished()
 
     def finish_scan(self, database, value):
         count, total, skipped, stopped, scope, methods = value
@@ -1121,6 +1176,7 @@ class App:
             self.status.set(t('status.scan_kept') if self.db is not None else t('status.cancelled'))
             return
         captured = time.time_ns()
+        elapsed = time.monotonic() - self.scan_started
         choice, folder = self.pending_scope
         connection = engine.connect(database.as_uri() + '?mode=rw')
         try:
@@ -1128,7 +1184,8 @@ class App:
             if not stopped:
                 previous = read_scan_metadata(self.index_directory)
                 meta = {'database': database.name, 'count': count, 'total': total, 'skipped': skipped,
-                        'date': captured, 'partial': False, 'scope': scope, 'choice': choice, 'folder': folder}
+                        'date': captured, 'partial': False, 'scope': scope, 'choice': choice, 'folder': folder,
+                        'elapsed': round(elapsed, 1), 'fast': self.scan_fast}
                 write_scan_metadata(self.index_directory, meta)
         except (OSError, sqlite3.Error):
             connection.close()
@@ -1146,9 +1203,11 @@ class App:
         self.growth_selected_path = None
         self.scan_date, self.partial, self.scan_scope = captured, stopped, scope
         label = t('status.scan_stopped') if stopped else t('status.scan_done')
-        elapsed = time.monotonic() - self.scan_started
         modes = ' ｜ '.join(f'{root} {method}' for root, method in methods.items()) or scope
-        self.status.set(t('status.scan_summary', label=label, elapsed=elapsed, skipped=skipped, modes=modes))
+        summary = t('status.scan_summary', label=label, elapsed=elapsed, skipped=skipped, modes=modes)
+        if self.scan_previous and not stopped:
+            summary += ' · ' + t('status.scan_previous', previous=clock(self.scan_previous))
+        self.status.set(summary)
         if not stopped:
             if previous and previous['database'] != database.name:
                 remove_database(self.index_directory / previous['database'])
@@ -1306,9 +1365,22 @@ class App:
                 messagebox.showerror(t('dialog.invalid_days_title'), t('dialog.invalid_days_msg'), parent=self.root)
             return None
 
+    def page_finished(self):
+        """Some background work ended: bring the dashboard up to date if it is on screen."""
+        dashboard_page = self.pages.get('dashboard')
+        if dashboard_page is not None and self.active_page == 'dashboard' and not self.closing:
+            dashboard_page.update()
+
+    def settle(self):
+        """Finish any layout the first page put off, so it is complete when the window appears."""
+        settle = getattr(self.pages.get(self.active_page), 'settle', None)
+        if settle is not None:
+            settle()
+
     def page_for(self, mode):
         if mode not in self.pages:
-            factory = {'quick': devpages.QuickClean, 'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels,
+            factory = {'dashboard': dashboard.Dashboard, 'quick': devpages.QuickClean,
+                       'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels,
                        'games': gamespage.GameLibrary, 'about': AboutPage}[mode]
             self.pages[mode] = factory(self.outer, self)
         return self.pages[mode]
@@ -3067,7 +3139,10 @@ class App:
                 if not cleanup_report.save():
                     errors.append(t('cleanup.report_save_error'))
 
+        self.cleanup_started = time.monotonic()
+        self.cleanup_detail = t('status.rechecking_files')
         self.launch('cleanup', t('status.rechecking_files'), task)
+        self.tick_scan()
 
 
 def remove_database(path):
@@ -3107,7 +3182,7 @@ def write_scan_metadata(directory, meta):
 
 
 def _parse_startup_args(argv):
-    start_page, start_scope = 'quick', None
+    start_page, start_scope = 'dashboard', None
     idx = 0
     while idx < len(argv):
         arg = argv[idx]
