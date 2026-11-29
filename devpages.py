@@ -441,11 +441,14 @@ class QuickClean(Page):
 
         def task():
             running = cleaners.running_processes()
-            for index, target in enumerate(targets):
-                if self.cancel.is_set():
-                    return
-                self.events.put(('status', t('quick.measuring', current=index + 1, total=len(targets), name=target.name)))
-                self.events.put(('measured', (target.key, cleaners.measure(target, self.cancel, running, excluded))))
+            done = [0]
+
+            def on_target(target, measured):
+                done[0] += 1
+                self.events.put(('measured', (target.key, measured)))
+                self.events.put(('status', t('quick.measuring', current=done[0], total=len(targets), name=target.name)))
+
+            cleaners.measure_batch(targets, self.cancel, running, excluded, on_target=on_target)
             self.events.put(('status', t('quick.measure_done')))
 
         if self.run(task):
@@ -948,10 +951,9 @@ class ProjectArtifacts(Page):
                 self.events.put(('status', t('projects.searching', path=path)))
 
         def task():
-            for root in roots:
-                if self.cancel.is_set():
-                    break
-                projects.find(root, self.cancel, lambda item: self.events.put(('found', item)), progress, excluded)
+            if roots:
+                self.events.put(('status', t('projects.searching', path=roots[0])))
+                projects.find_many(roots, self.cancel, lambda item: self.events.put(('found', item)), progress, excluded)
             label = t('projects.stopped') if self.cancel.is_set() else t('projects.done_label')
             self.events.put(('done', t('projects.elapsed', label=label, seconds=time.monotonic() - started)))
 

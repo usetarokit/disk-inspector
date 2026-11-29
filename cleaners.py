@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
+import native_scanner
 from i18n import t
 
 SAFE, COST, INFO = 'safe', 'cost', 'info'
@@ -391,6 +392,97 @@ def measure(target, cancel, running=frozenset(), excluded=()):
             if file_meta.st_mtime <= cutoff:
                 result.eligible += file_meta.st_size
     return result
+
+
+def measure_batch(targets, cancel, running=frozenset(), excluded=(), on_target=None, *, force_python=False):
+    """Measure all targets, delegating directory walks to parallel native Rust when available."""
+    out = {}
+    targets = list(targets)
+    if force_python or native_scanner.find_binary() is None:
+        for target in targets:
+            if cancel.is_set():
+                break
+            res = measure(target, cancel, running, excluded)
+            out[target.key] = res
+            if on_target is not None:
+                on_target(target, res)
+        return out
+
+    now = time.time()
+    by_key = {tgt.key: tgt for tgt in targets}
+    rust_tasks = []
+    pending_bases = {}
+
+    for target in targets:
+        if cancel.is_set():
+            break
+        if target.key == 'recyclebin':
+            res = measure(target, cancel, running, excluded)
+            out[target.key] = res
+            if on_target is not None:
+                on_target(target, res)
+            continue
+
+        result = Measure()
+        result.running = [name for name in target.processes if name.lower() in running]
+        if target.command:
+            result.tool = _system_tool(target.command[0])
+        cutoff = now - target.min_age_days * DAY if target.min_age_days else float('inf')
+        dir_roots = []
+        for path, meta in resolve(target):
+            result.roots.append(path)
+            if stat.S_ISREG(meta.st_mode):
+                if not (excluded and any(within(plain_path(path), root) for root in excluded)):
+                    result.size += meta.st_size
+                    result.files += 1
+                    if meta.st_mtime <= cutoff:
+                        result.eligible += meta.st_size
+            else:
+                dir_roots.append(path)
+
+        if not dir_roots:
+            out[target.key] = result
+            if on_target is not None:
+                on_target(target, result)
+        else:
+            pending_bases[target.key] = result
+            rust_tasks.append({
+                'id': target.key,
+                'roots': dir_roots,
+                'cutoff_ns': int(cutoff * 1_000_000_000) if target.min_age_days else None,
+            })
+
+    if rust_tasks and not cancel.is_set():
+        def on_measured(tid, triple):
+            target = by_key.get(tid)
+            res = pending_bases.get(tid)
+            if target is None or res is None:
+                return
+            d_size, d_files, d_eligible = triple
+            res.size += d_size
+            res.files += d_files
+            res.eligible += d_eligible
+            out[tid] = res
+            if on_target is not None:
+                on_target(target, res)
+
+        native_res = native_scanner.run_measure_dirs(rust_tasks, excluded, cancel, on_measured=on_measured)
+        if native_res is None:
+            for target in targets:
+                if target.key in out or cancel.is_set():
+                    continue
+                res = measure(target, cancel, running, excluded)
+                out[target.key] = res
+                if on_target is not None:
+                    on_target(target, res)
+        elif not cancel.is_set():
+            for tid, res in pending_bases.items():
+                if tid not in out:
+                    out[tid] = res
+                    if on_target is not None:
+                        on_target(by_key[tid], res)
+
+    return out
 
 
 def can_clean(target, measured, admin):

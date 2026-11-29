@@ -34,6 +34,7 @@ import devpages
 import engine
 import gamespage
 import memory
+import native_scanner
 import updates
 import verdict
 import windows
@@ -43,13 +44,13 @@ BG, PANEL, LINE = '#f7f5f9', '#ffffff', '#ded8e5'
 NAV, NAV_HOVER, ACCENT = '#302639', '#493955', '#694b88'
 INK, MUTED, PALE = '#30263b', '#685e72', '#efe8f6'
 BODY, TITLE = 9, 14  # points: 9 pt is 12 px at 100% scaling
-VERSION = '0.3.2'
+VERSION = '0.3.3'
 DATA_DIR = devpages.DATA
 TAROKIT_URL = 'https://tarokit.com/'
 KOFI_URL = 'https://ko-fi.com/M4H82A8SOS'
 BRAND_ASSETS = i18n.resource_path('assets')
 PAGE = 250
-PAGE_KEYS = {'dashboard', 'quick', 'projects', 'ai', 'games', 'about'}
+PAGE_KEYS = {'dashboard', 'quick', 'projects', 'ai', 'games', 'settings', 'about'}
 VIZ_MODES = {'types', 'age', 'models', 'large', 'dupes', 'downloads', 'old', 'all', 'growth', 'plan'}
 VERDICT_COLORS = {verdict.GREEN: ('#14532d', '#e8f7ee'), verdict.AMBER: ('#7c4a03', '#fff5e3'),
                   verdict.RED: ('#8b1d1d', '#fdeceb')}
@@ -99,6 +100,7 @@ def page_titles():
         'projects': t('nav.projects'),
         'ai': t('nav.ai'),
         'games': t('nav.games'),
+        'settings': t('nav.settings'),
         'about': t('nav.about'),
     }
 
@@ -301,6 +303,9 @@ def launch_with_splash(root, index_directory, start_page='dashboard', start_scop
 class AboutPage:
     """Shown in the content area instead of a separate window."""
 
+    busy = False
+    cleanup_running = False
+
     def __init__(self, parent, app):
         font = ui_font()
         self.frame = tk.Frame(parent, bg=BG)
@@ -326,22 +331,6 @@ class AboutPage:
         for line in details:
             tk.Label(card, text=line, bg=PANEL, fg=INK, font=(font, BODY), anchor='w', justify='left',
                      wraplength=unit(820)).pack(fill='x', pady=(unit(10) if line is details[0] else unit(4), 0))
-        lang_row = tk.Frame(card, bg=PANEL)
-        lang_row.pack(fill='x', pady=(unit(14), 0))
-        tk.Label(lang_row, text=t('about.language_label'), bg=PANEL, fg=INK, font=(font, BODY, 'bold')).pack(side='left', padx=(0, unit(8)))
-        lang_box = ttk.Combobox(lang_row, textvariable=app.language_var, state='readonly', width=24,
-                                values=[label for _, label in language_options()])
-        lang_box.pack(side='left')
-        lang_box.bind('<<ComboboxSelected>>', lambda _: app.change_language())
-        update_row = tk.Frame(card, bg=PANEL)
-        update_row.pack(fill='x', pady=(unit(12), 0))
-        self.auto_update = tk.BooleanVar(value=updates.enabled())
-        ttk.Checkbutton(update_row, text=t('update.auto_check'), variable=self.auto_update, style='Panel.TCheckbutton',
-                        command=lambda: updates.set_enabled(self.auto_update.get())).pack(side='left')
-        self.check_button = button(update_row, t('update.check_now'), lambda: app.check_updates(manual=True))
-        self.check_button.pack(side='left', padx=(unit(10), 0))
-        tk.Label(card, text=t('update.privacy_note'), bg=PANEL, fg=MUTED, font=(font, 8), anchor='w', justify='left',
-                 wraplength=unit(820)).pack(fill='x', pady=(unit(4), 0))
         tk.Label(card, text=t('about.kofi_prompt'), bg=PANEL, fg=INK, font=(font, BODY, 'bold'), anchor='w',
                  justify='left', wraplength=unit(820)).pack(fill='x', pady=(unit(16), 0))
         links = tk.Frame(card, bg=PANEL)
@@ -353,6 +342,217 @@ class AboutPage:
         button(links, t('about.open_data_dir'), lambda: app.shell(str(DATA_DIR))).pack(side='left')
 
 
+class SettingsPage:
+    """Application settings, language selection, and SQLite storage management."""
+
+    busy = False
+    cleanup_running = False
+
+    def __init__(self, parent, app):
+        self.app = app
+        font = ui_font()
+        unit = lambda size: px(app.root, size)
+        self.frame = tk.Frame(parent, bg=BG)
+
+        header = tk.Frame(self.frame, bg=BG)
+        header.pack(fill='x')
+        tk.Label(header, text=t('settings.title'), bg=BG, fg=INK, font=(font, TITLE, 'bold'), anchor='w').pack(fill='x')
+        tk.Label(header, text=t('settings.subtitle'), bg=BG, fg=MUTED, font=(font, BODY), anchor='w',
+                 justify='left').pack(fill='x', pady=(unit(2), unit(10)))
+
+        box = tk.Frame(self.frame, bg=BG)
+        box.pack(fill='both', expand=True)
+        canvas = tk.Canvas(box, bg=BG, bd=0, highlightthickness=0, yscrollincrement=unit(30))
+        scrollbar = ttk.Scrollbar(box, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky='nsew')
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        box.columnconfigure(1, minsize=scrollbar.winfo_reqwidth())
+
+        body = tk.Frame(canvas, bg=BG)
+        window_id = canvas.create_window(0, 0, window=body, anchor='nw')
+        wrap_labels = []
+
+        def sync_scroll(_=None):
+            w = max(1, canvas.winfo_width())
+            canvas.itemconfigure(window_id, width=w)
+            canvas.configure(scrollregion=canvas.bbox(window_id))
+            if body.winfo_reqheight() > canvas.winfo_height():
+                scrollbar.grid(row=0, column=1, sticky='ns')
+            else:
+                scrollbar.grid_remove()
+            wrap_w = max(unit(320), w - unit(64))
+            for lbl in wrap_labels:
+                lbl.configure(wraplength=wrap_w)
+
+        def on_wheel(event):
+            if scrollbar.winfo_ismapped():
+                canvas.yview_scroll(-int(event.delta / 120), 'units')
+
+        canvas.bind('<Configure>', sync_scroll)
+        body.bind('<Configure>', sync_scroll)
+        canvas.bind('<MouseWheel>', on_wheel)
+        body.bind('<MouseWheel>', on_wheel)
+
+        def make_card(section_key):
+            card = tk.Frame(body, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
+                            padx=unit(20), pady=unit(16))
+            card.pack(fill='x', pady=(0, unit(12)))
+            card.bind('<MouseWheel>', on_wheel)
+            lbl = tk.Label(card, text=t(section_key), bg=PANEL, fg=INK, font=(font, 11, 'bold'), anchor='w')
+            lbl.pack(fill='x', pady=(0, unit(8)))
+            lbl.bind('<MouseWheel>', on_wheel)
+            return card
+
+        def hint_label(card, key, pad_top=2, pad_bottom=8):
+            lbl = tk.Label(card, text=t(key), bg=PANEL, fg=MUTED, font=(font, 9), anchor='w', justify='left',
+                           wraplength=unit(780))
+            lbl.pack(fill='x', padx=(unit(20), 0), pady=(unit(pad_top), unit(pad_bottom)))
+            lbl.bind('<MouseWheel>', on_wheel)
+            wrap_labels.append(lbl)
+            return lbl
+
+        # 1. General & language
+        general = make_card('settings.section.general')
+        lang_row = tk.Frame(general, bg=PANEL)
+        lang_row.pack(fill='x', pady=(0, unit(10)))
+        tk.Label(lang_row, text=t('about.language_label'), bg=PANEL, fg=INK, font=(font, BODY, 'bold')).pack(side='left', padx=(0, unit(10)))
+        lang_box = ttk.Combobox(lang_row, textvariable=app.language_var, state='readonly', width=26,
+                                values=[label for _, label in language_options()])
+        lang_box.pack(side='left')
+        lang_box.bind('<<ComboboxSelected>>', lambda _: app.change_language())
+
+        update_row = tk.Frame(general, bg=PANEL)
+        update_row.pack(fill='x', pady=(unit(2), 0))
+        self.auto_update = tk.BooleanVar(value=updates.enabled())
+        ttk.Checkbutton(update_row, text=t('update.auto_check'), variable=self.auto_update, style='Panel.TCheckbutton',
+                        command=lambda: updates.set_enabled(self.auto_update.get())).pack(side='left')
+        self.check_button = button(update_row, t('update.check_now'), lambda: app.check_updates(manual=True))
+        self.check_button.pack(side='left', padx=(unit(10), 0))
+        note = tk.Label(general, text=t('update.privacy_note'), bg=PANEL, fg=MUTED, font=(font, 8), anchor='w',
+                        justify='left', wraplength=unit(780))
+        note.pack(fill='x', pady=(unit(6), 0))
+        note.bind('<MouseWheel>', on_wheel)
+        wrap_labels.append(note)
+
+        # 2. Scan database & SQLite management
+        storage = make_card('settings.section.storage')
+        ttk.Checkbutton(storage, text=t('settings.keep_scan_db'), variable=app.keep_scan_db,
+                        style='Panel.TCheckbutton', command=self.on_toggle_keep_db).pack(anchor='w')
+        hint_label(storage, 'settings.keep_scan_db_hint')
+
+        self.baseline_check = ttk.Checkbutton(
+            storage, text=t('settings.auto_baseline'), variable=app.auto_baseline,
+            style='Panel.TCheckbutton', command=app.toggle_auto_baseline,
+        )
+        self.baseline_check.pack(anchor='w')
+        hint_label(storage, 'settings.auto_baseline_hint')
+
+        self.storage_var = tk.StringVar()
+        storage_info = tk.Label(storage, textvariable=self.storage_var, bg=PANEL, fg=INK, font=(font, BODY),
+                                anchor='w', justify='left', wraplength=unit(780))
+        storage_info.pack(fill='x', pady=(unit(4), unit(8)))
+        storage_info.bind('<MouseWheel>', on_wheel)
+        wrap_labels.append(storage_info)
+
+        storage_btns = tk.Frame(storage, bg=PANEL)
+        storage_btns.pack(fill='x')
+        button(storage_btns, t('settings.btn_delete_sql'), self.delete_sql).pack(side='left')
+        button(storage_btns, t('about.open_data_dir'), lambda: app.shell(str(app.index_directory))).pack(side='left', padx=(unit(8), 0))
+
+        self.storage_feedback = tk.StringVar(value='')
+        tk.Label(storage, textvariable=self.storage_feedback, bg=PANEL, fg=MUTED, font=(font, 9), anchor='w').pack(fill='x', pady=(unit(6), 0))
+
+        # 3. Scanning & analysis defaults
+        scanning = make_card('settings.section.scanning')
+        ttk.Checkbutton(scanning, text=t('settings.fast_scan_default'), variable=app.fast_scan,
+                        style='Panel.TCheckbutton', command=app.toggle_fast_scan).pack(anchor='w')
+        hint_label(scanning, 'settings.fast_scan_hint')
+
+        fields = tk.Frame(scanning, bg=PANEL)
+        fields.pack(fill='x', pady=(unit(2), unit(10)))
+        for col, (label_key, var) in enumerate((
+            ('settings.large_gb', app.large_threshold),
+            ('settings.dupe_gb', app.threshold),
+            ('settings.old_days', app.days),
+        )):
+            tk.Label(fields, text=t(label_key), bg=PANEL, fg=INK, font=(font, BODY)).pack(
+                side='left', padx=(0 if col == 0 else unit(16), unit(6)))
+            ttk.Entry(fields, textvariable=var, width=7).pack(side='left')
+
+        scan_btns = tk.Frame(scanning, bg=PANEL)
+        scan_btns.pack(fill='x')
+        button(scan_btns, t('settings.btn_save_defaults'), self.save_defaults, True).pack(side='left')
+        button(scan_btns, t('settings.btn_reset_defaults'), self.reset_defaults).pack(side='left', padx=(unit(8), 0))
+
+        self.defaults_feedback = tk.StringVar(value='')
+        tk.Label(scanning, textvariable=self.defaults_feedback, bg=PANEL, fg=MUTED, font=(font, 9), anchor='w').pack(fill='x', pady=(unit(6), 0))
+
+        self.sync_baseline_state()
+        self.refresh_storage()
+
+    def sync_baseline_state(self):
+        if self.app._keep_scan_db_enabled():
+            self.baseline_check.state(['!disabled'])
+        else:
+            self.baseline_check.state(['disabled'])
+
+    def on_toggle_keep_db(self):
+        self.app.toggle_keep_scan_db()
+        self.sync_baseline_state()
+
+    def refresh_storage(self):
+        stats = scan_storage_stats(self.app.index_directory)
+        if stats['total_files'] == 0:
+            self.storage_var.set(t('settings.storage_empty'))
+        else:
+            self.storage_var.set(t(
+                'settings.storage_summary',
+                scan=pretty(stats['scan_bytes']),
+                scan_count=stats['scan_files'],
+                baselines=pretty(stats['baseline_bytes']),
+                baseline_count=stats['baseline_files'],
+                total=pretty(stats['total_bytes']),
+            ))
+
+    def delete_sql(self):
+        outcome = self.app.delete_scan_databases()
+        if outcome is None or outcome is False:
+            return
+        deleted_count, freed_bytes = outcome
+        if deleted_count == 0:
+            self.storage_feedback.set(t('settings.delete_sql_empty'))
+        else:
+            self.storage_feedback.set(t('settings.delete_sql_done', count=deleted_count, size=pretty(freed_bytes)))
+        self.refresh_storage()
+
+    def save_defaults(self):
+        if (self.app.minimum(variable=self.app.large_threshold) is None
+                or self.app.minimum(variable=self.app.threshold) is None
+                or self.app.old_days() is None):
+            return
+        i18n.update_settings(
+            large_threshold_gb=self.app.large_threshold.get().strip(),
+            dupe_threshold_gb=self.app.threshold.get().strip(),
+            old_days=self.app.days.get().strip(),
+        )
+        self.defaults_feedback.set(t('settings.defaults_saved'))
+
+    def reset_defaults(self):
+        self.app.large_threshold.set('0.5')
+        self.app.threshold.set('1')
+        self.app.days.set('365')
+        i18n.update_settings(large_threshold_gb='0.5', dupe_threshold_gb='1', old_days='365')
+        self.defaults_feedback.set(t('settings.defaults_reset'))
+
+    def ensure(self):
+        self.storage_feedback.set('')
+        self.defaults_feedback.set('')
+        self.sync_baseline_state()
+        self.refresh_storage()
+
+
 class App:
     def __init__(self, root, index_directory, *, start_page='dashboard', start_scope=None):
         self.root = root
@@ -360,6 +560,11 @@ class App:
         self.database = None
         self.db = None
         self.pending_database = None
+        self.pending_preview = None
+        self.preview_database = None
+        self.preview_db = None
+        self.preview_stats = None
+        self.preview_elapsed = None
         self.session_scan = None
         self.models_database = self.index_directory / 'model-audit.sqlite'
         self.models_db = engine.connect(self.models_database)
@@ -372,9 +577,12 @@ class App:
         self.model_checked = set()  # paths ticked for removal; only unused models can be ticked
         self.model_cleanup = False
         self.model_summary = None
+        saved_settings = i18n.read_settings()
         self.verdict_filter = tk.StringVar(value=t('filter.all'))
-        self.large_threshold = tk.StringVar(value='0.5')
+        self.large_threshold = tk.StringVar(value=str(saved_settings.get('large_threshold_gb', '0.5')))
         self.language_var = tk.StringVar(value=dict(language_options()).get(i18n.configured_locale(), t('lang.auto')))
+        self.keep_scan_db = tk.BooleanVar(value=bool(saved_settings.get('keep_scan_db', True)))
+        self.auto_baseline = tk.BooleanVar(value=bool(saved_settings.get('auto_baseline', True)))
         self.pages = {}
         self.page_count = (None, None)
         self.view_token = 0
@@ -410,10 +618,10 @@ class App:
         self.plan_volume = tk.StringVar(value=next((p for p, f in self.drive_list if f), ''))
         self.scope = tk.StringVar(value=scope_all())
         self.scope_trace_id = None
-        self.fast_scan = tk.BooleanVar(value=True)
+        self.fast_scan = tk.BooleanVar(value=bool(saved_settings.get('fast_scan', True)))
         self.selected_folder = ''
-        self.threshold = tk.StringVar(value='1')
-        self.days = tk.StringVar(value='365')
+        self.threshold = tk.StringVar(value=str(saved_settings.get('dupe_threshold_gb', '1')))
+        self.days = tk.StringVar(value=str(saved_settings.get('old_days', '365')))
         self.search = tk.StringVar()
         self.query_text = ''
         self.status = tk.StringVar(value=t('status.initial'))
@@ -497,10 +705,7 @@ class App:
         button(side, t('nav.windows_storage'), lambda: self.shell('ms-settings:storagesense')).pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(12)))
         button(side, t('nav.open_recycle_bin'), lambda: self.shell('shell:RecycleBinFolder')).pack(side='bottom', fill='x', padx=unit(12), pady=unit(7))
         button(side, t('nav.about_ver', version=VERSION), self.about).pack(side='bottom', fill='x', padx=unit(12))
-        lang_box = ttk.Combobox(side, textvariable=self.language_var, state='readonly',
-                                values=[label for _, label in language_options()])
-        lang_box.pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(7)))
-        lang_box.bind('<<ComboboxSelected>>', lambda _: self.change_language())
+        button(side, t('nav.settings'), self.open_settings).pack(side='bottom', fill='x', padx=unit(12), pady=(0, unit(7)))
         nav_area = tk.Frame(side, bg=NAV)
         nav_area.pack(fill='both', expand=True)
         nav_canvas = tk.Canvas(nav_area, bg=NAV, bd=0, highlightthickness=0, yscrollincrement=unit(30))
@@ -566,7 +771,7 @@ class App:
         scope_info = ttk.Frame(main)
         scope_info.pack(fill='x', pady=(4, 10))
         self.fast_check = ttk.Checkbutton(scope_info, text=t('scope.fast_scan'), variable=self.fast_scan,
-                                          command=self.update_mft_status)
+                                          command=self.toggle_fast_scan)
         self.fast_check.pack(side='right', padx=(unit(8), 0))
         self.mft_chip = tk.Frame(scope_info, bg=BG)
         self.mft_chip.pack(side='right', padx=(unit(8), 0))
@@ -799,6 +1004,67 @@ class App:
     def about(self):
         self.show('about')
 
+    def open_settings(self):
+        self.show('settings')
+
+    def _keep_scan_db_enabled(self):
+        var = getattr(self, 'keep_scan_db', None)
+        return True if var is None else bool(var.get())
+
+    def _auto_baseline_enabled(self):
+        var = getattr(self, 'auto_baseline', None)
+        return True if var is None else bool(var.get())
+
+    def toggle_fast_scan(self):
+        i18n.update_settings(fast_scan=bool(self.fast_scan.get()))
+        self.update_mft_status()
+
+    def toggle_keep_scan_db(self):
+        i18n.update_settings(keep_scan_db=bool(self.keep_scan_db.get()))
+
+    def toggle_auto_baseline(self):
+        i18n.update_settings(auto_baseline=bool(self.auto_baseline.get()))
+
+    def delete_scan_databases(self):
+        if self.job or self.cleanup_active or any(getattr(page, 'busy', False) for page in self.pages.values()):
+            messagebox.showinfo(t('quick.busy_title'), t('settings.busy_msg'), parent=self.root)
+            return False
+        stats = scan_storage_stats(self.index_directory)
+        if stats['total_files'] == 0 and self.db is None and self.session_scan is None:
+            return (0, 0)
+        if not messagebox.askyesno(
+            t('settings.delete_sql_title'),
+            t('settings.delete_sql_confirm', count=stats['total_files'], size=pretty(stats['total_bytes'])),
+            default=messagebox.NO,
+            parent=self.root,
+        ):
+            return None
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+        self._close_preview_db(remove_file=True)
+        for pending in (self.database, self.pending_database, self.pending_preview, self.session_scan):
+            if pending is not None:
+                remove_database(pending)
+        self.database = self.pending_database = self.pending_preview = self.session_scan = None
+        deleted_count, freed_bytes = purge_scan_databases(self.index_directory)
+        self.count = self.total = self.skipped = 0
+        self.scan_date = None
+        self.partial = False
+        self.scan_scope = ''
+        self.dupe_summary, self.dupe_issues = None, []
+        self.baseline_info = self.plan_info = None
+        self.growth_selected_path = None
+        self.download_cache = (None, [])
+        self.page_count = (None, None)
+        self.viz_cache = None
+        self.pending_viz_key = None
+        self.rows.clear()
+        self.status.set(t('status.initial'))
+        self.update_cards()
+        self.page_finished()
+        return deleted_count, freed_bytes
+
     def window_title(self):
         title = f'{app_title()} {VERSION}'
         return f"{title} · {t('admin.title_badge')}" if self.is_admin else title
@@ -901,7 +1167,26 @@ class App:
 
     @property
     def result_db(self):
-        return None if self.job == 'scan' else self.db
+        return self.preview_db if self.job == 'scan' else self.db
+
+    @property
+    def active_database_path(self):
+        return self.preview_database if self.job == 'scan' else self.database
+
+    def _close_preview_db(self, remove_file=False):
+        if self.preview_db is not None:
+            try:
+                self.preview_db.close()
+            except sqlite3.Error:
+                pass
+            self.preview_db = None
+        self.preview_stats = None
+        self.preview_elapsed = None
+        if remove_file and self.preview_database is not None:
+            remove_database(self.preview_database)
+            self.preview_database = None
+        elif remove_file:
+            self.preview_database = None
 
     def launch(self, name, status, task):
         if self.job:
@@ -944,14 +1229,28 @@ class App:
             return
         fd, destination = tempfile.mkstemp(prefix='scan-', suffix='.sqlite', dir=self.index_directory)
         os.close(fd)
+        fd_prev, preview_path = tempfile.mkstemp(prefix='preview-', suffix='.sqlite', dir=self.index_directory)
+        os.close(fd_prev)
+        Path(preview_path).unlink(missing_ok=True)
+        self._close_preview_db(remove_file=True)
         self.pending_database = Path(destination)
+        self.pending_preview = Path(preview_path)
         choice = 'all' if scope == scope_all() else 'custom' if scope == scope_custom() else scope
         self.pending_scope = choice, self.selected_folder
         self.scan_started = time.monotonic()
         self.scan_method = t('status.preparing_scan')
         fast = self.fast_scan.get()
         self.scan_fast = fast
-        self.scan_previous = previous_scan_seconds(read_scan_metadata(self.index_directory), ', '.join(roots), fast)
+        prev_meta = read_scan_metadata(self.index_directory) if self._keep_scan_db_enabled() else None
+        self.scan_previous = previous_scan_seconds(prev_meta, ', '.join(roots), fast)
+        if self._keep_scan_db_enabled():
+            prev_db = (
+                self.index_directory / prev_meta['database']
+                if prev_meta and not prev_meta.get('partial') and (self.index_directory / prev_meta['database']).is_file()
+                else None
+            )
+        else:
+            prev_db = self.session_scan if self.session_scan and self.session_scan.is_file() else None
         self.scan_detail = t('status.preparing_scan_ellipsis')
         self.folder = None
         self.metrics[0].set('0')
@@ -965,20 +1264,37 @@ class App:
         def stage(root, message, selected):
             if selected:
                 methods[root] = message
+                message = t('scan.phase.classify', method=message)
             self.events.put(('scan_stage', (root, message, selected)))
 
-        def task():
-            connection = engine.connect(destination)
+        def phase(code):
+            self.events.put(('scan_stage', ('', t(f'scan.phase.{code}'), False)))
+
+        def on_preview(payload):
+            self.events.put(('scan_preview', payload))
+
+        def log_conflict(event, **fields):
+            record = dict(event=event, timestamp_ns=time.time_ns(), scan=Path(destination).name, **fields)
             try:
-                result = engine.scan(connection, roots, self.cancel, self.report, (self.index_directory,),
-                                     fast=fast, stage=stage)
-                return *result, self.cancel.is_set(), ', '.join(roots), methods
-            finally:
-                connection.close()
+                with (self.index_directory / 'mft-conflicts.jsonl').open('a', encoding='utf-8') as stream:
+                    stream.write(json.dumps(record, ensure_ascii=True) + '\n')
+            except OSError:
+                pass  # An unavailable diagnostic file must not stop the inventory.
+
+        def task():
+            count, total, skipped, scan_info = engine.scan_to_file(
+                destination, roots, self.cancel, self.report, (self.index_directory,),
+                fast=fast, stage=stage, conflict_trace=log_conflict, phase=phase,
+                cache_dir=self.index_directory, previous_db=prev_db,
+                preview_db=preview_path, on_preview=on_preview,
+            )
+            methods.update(scan_info.get('methods') or {})
+            return count, total, skipped, self.cancel.is_set(), ', '.join(roots), methods
         self.launch('scan', t('status.preparing_scan_ellipsis'), task)
         self.tick_scan()
         self.fast_check.state(['disabled'])
-        self.show('all' if self.mode == 'overview' else self.mode)
+        target_mode = self.mode if self.active_page not in PAGE_KEYS else 'overview'
+        self.show(target_mode)
 
     def scan_clock(self):
         text = t('status.scan_elapsed', elapsed=clock(time.monotonic() - self.scan_started))
@@ -1082,14 +1398,40 @@ class App:
                         if self.active_page not in PAGE_KEYS:
                             self.refresh(preserve_scroll=True)
                 continue
+            if event == 'scan_preview':
+                if self.job == 'scan' and not self.cancel.is_set():
+                    p_path = Path(value['preview_db'])
+                    if p_path.is_file():
+                        self._close_preview_db()
+                        try:
+                            self.preview_db = engine.connect(p_path.resolve().as_uri() + '?mode=ro')
+                            self.preview_database = p_path
+                            stats = value.get('stats') or {}
+                            self.preview_stats = stats
+                            self.count = int(stats.get('count', 0))
+                            self.total = int(stats.get('total', 0))
+                            self.skipped = int(stats.get('skipped', 0))
+                            self.preview_elapsed = float(value.get('elapsed', 0.0))
+                            self.scan_method = t('status.scan_preview_saving', elapsed=self.preview_elapsed)
+                            self.scan_detail = self.scan_method
+                            self.show_scan_status()
+                            self.update_cards()
+                            self.refresh()
+                        except (OSError, sqlite3.Error):
+                            pass
+                continue
             if event == 'scan_stage':
                 root, message, selected = value
-                if selected:
+                if selected and self.preview_elapsed is None:
                     self.scan_method = message
-                self.scan_detail = f'{root} · {message}'
+                if self.preview_elapsed is not None:
+                    prefix = t('status.scan_preview_saving', elapsed=self.preview_elapsed)
+                    self.scan_detail = f'{prefix} · {message}'
+                else:
+                    self.scan_detail = f'{root} · {message}' if root else message
                 self.show_scan_status()
             elif event == 'progress':
-                if self.cancel.is_set():
+                if self.cancel.is_set() or self.preview_elapsed is not None:
                     continue
                 first, second, third, path = value
                 if self.job == 'scan':
@@ -1119,8 +1461,14 @@ class App:
         self.progress.stop()
         self.stop_button.state(['disabled'])
         self.scan_button.state(['!disabled'])
+        preserve_scan_scroll = False
         if job == 'scan':
             self.fast_check.state(['!disabled'])
+            preserve_scan_scroll = (event == 'done' and self.preview_db is not None)
+            self._close_preview_db(remove_file=True)
+            if self.pending_preview is not None:
+                remove_database(self.pending_preview)
+                self.pending_preview = None
             try:
                 if event == 'done':
                     self.finish_scan(self.pending_database, value)
@@ -1178,7 +1526,7 @@ class App:
             self.status.set(t('status.aborted'))
             messagebox.showerror(t('dialog.aborted'), value, parent=self.root)
         self.update_cards()
-        self.refresh()
+        self.refresh(preserve_scroll=preserve_scan_scroll)
         self.page_finished()
 
     def finish_scan(self, database, value):
@@ -1192,9 +1540,12 @@ class App:
         elapsed = time.monotonic() - self.scan_started
         choice, folder = self.pending_scope
         connection = engine.connect(database.as_uri() + '?mode=rw')
+        keep_db = self._keep_scan_db_enabled()
+        persist = (not stopped) and keep_db
+        previous = None
         try:
             connection.execute('SELECT 1 FROM files LIMIT 1').fetchone()
-            if not stopped:
+            if persist:
                 previous = read_scan_metadata(self.index_directory)
                 meta = {'database': database.name, 'count': count, 'total': total, 'skipped': skipped,
                         'date': captured, 'partial': False, 'scope': scope, 'choice': choice, 'folder': folder,
@@ -1206,10 +1557,10 @@ class App:
 
         if self.db is not None:
             self.db.close()
-        if self.session_scan is not None:
+        if self.session_scan is not None and self.session_scan != database:
             remove_database(self.session_scan)
         self.database, self.db = database, connection
-        self.session_scan = database if stopped else None
+        self.session_scan = database if not persist else None
         self.count, self.total, self.skipped = count, total, skipped
         self.dupe_summary, self.dupe_issues = None, []
         self.baseline_info = self.plan_info = None
@@ -1220,16 +1571,24 @@ class App:
         summary = t('status.scan_summary', label=label, elapsed=elapsed, skipped=skipped, modes=modes)
         if self.scan_previous and not stopped:
             summary += ' · ' + t('status.scan_previous', previous=clock(self.scan_previous))
+        if not stopped and not keep_db:
+            summary += ' · ' + t('settings.session_mode_badge')
         self.status.set(summary)
-        if not stopped:
+        if persist:
             if previous and previous['database'] != database.name:
                 remove_database(self.index_directory / previous['database'])
-            self.schedule_auto_baseline(database, captured)
+            if self._auto_baseline_enabled():
+                self.schedule_auto_baseline(database, captured)
             if self.mode == 'growth':
                 self.root.after(80, self.auto_compare_growth)
+        settings_page = getattr(self, 'pages', {}).get('settings')
+        if settings_page is not None:
+            settings_page.refresh_storage()
 
     def restore_scan(self):
         """Show the previous scan right away; a new scan only starts when the user asks."""
+        if not self._keep_scan_db_enabled():
+            return
         try:
             meta = read_scan_metadata(self.index_directory)
             if meta is None:
@@ -1244,7 +1603,6 @@ class App:
             columns = {row[1] for row in connection.execute('PRAGMA table_info(files)')}
             if 'what' not in columns:
                 raise sqlite3.Error('older index format')
-            connection.execute('PRAGMA journal_mode=WAL')
             user_version = connection.execute('PRAGMA user_version').fetchone()[0]
             groups, reclaim = connection.execute(
                 'SELECT count(*), coalesce(sum(r), 0) FROM (SELECT max(reclaim) AS r FROM duplicates GROUP BY digest)').fetchone()
@@ -1284,7 +1642,7 @@ class App:
             pass
 
     def update_cards(self):
-        if self.db is None:
+        if self.result_db is None:
             for metric in self.metrics:
                 metric.set('—')
             for bar in self.card_bars:
@@ -1292,6 +1650,20 @@ class App:
             return
         self.metrics[0].set(f'{self.count:,}')
         self.metrics[1].set(pretty(self.total))
+        if self.job == 'scan' and self.preview_stats is not None:
+            green_val = int(self.preview_stats.get('green_bytes', 0))
+            self.metrics[2].set(pretty(green_val))
+            if len(self.card_bars) == 4:
+                full_ratio = 1.0 if self.total > 0 else 0
+                self.card_bars[0].set_ratio(full_ratio, charts.ACCENT)
+                self.card_bars[1].set_ratio(full_ratio, charts.ACCENT)
+                self.card_bars[2].set_ratio(
+                    min(1.0, green_val / self.total) if self.total else 0,
+                    charts.VERDICT_COLORS['green'],
+                )
+                self.card_bars[3].set_ratio(0, charts.VERDICT_COLORS['amber'])
+            self.metrics[3].set('—')
+            return
         self.metrics[2].set(t('label.calculating'))
         if len(self.card_bars) == 4:
             full_ratio = 1.0 if self.total > 0 else 0
@@ -1300,13 +1672,17 @@ class App:
             self.card_bars[2].set_ratio(0, charts.VERDICT_COLORS['green'])
             dupe_ratio = min(1.0, self.dupe_summary[2] / self.total) if self.dupe_summary and self.total else 0
             self.card_bars[3].set_ratio(dupe_ratio, charts.VERDICT_COLORS['amber'])
-        uri = self.database.resolve().as_uri() + '?mode=ro'
+        db_path = self.active_database_path
+        if db_path is None:
+            return
+        uri = db_path.resolve().as_uri() + '?mode=ro'
 
         def work():
             connection = engine.connect(uri)
             try:
+                tbl = 'files_raw' if engine.is_normalized(connection) else 'files'
                 self.events.put(('cards', connection.execute(
-                    'SELECT coalesce(sum(size), 0) FROM files WHERE advice IN (?, ?)',
+                    f'SELECT coalesce(sum(size), 0) FROM {tbl} WHERE advice IN (?, ?)',
                     verdict.db_values(verdict.GREEN)).fetchone()[0]))
             except sqlite3.Error:
                 pass
@@ -1350,7 +1726,8 @@ class App:
     def destroy(self):
         if self.db is not None:
             self.db.close()
-        for database in (self.pending_database, self.session_scan):
+        self._close_preview_db(remove_file=True)
+        for database in (self.pending_database, self.pending_preview, self.session_scan):
             if database is not None:
                 remove_database(database)
         self.models_db.close()
@@ -1394,7 +1771,7 @@ class App:
         if mode not in self.pages:
             factory = {'dashboard': dashboard.Dashboard, 'quick': devpages.QuickClean,
                        'projects': devpages.ProjectArtifacts, 'ai': aipage.AiModels,
-                       'games': gamespage.GameLibrary, 'about': AboutPage}[mode]
+                       'games': gamespage.GameLibrary, 'settings': SettingsPage, 'about': AboutPage}[mode]
             self.pages[mode] = factory(self.outer, self)
         return self.pages[mode]
 
@@ -1611,23 +1988,36 @@ class App:
                 else:
                     self.model_group = None
             return columns, self.sorted_query('SELECT * FROM models', where, key, descending, columns, 'id'), values
+        norm = self.result_db is not None and engine.is_normalized(self.result_db)
         if mode == 'overview':
             columns = [('path', t('col.folder_or_drive'), 500), ('size', t('col.total_size'), 140),
                        ('share', t('col.share'), 155), ('count', t('col.file_count'), 110)]
-            where.append('parent IS ?')
-            values.append(self.folder)
+            if norm:
+                if self.folder is None:
+                    base_folders = 'SELECT path, NULL AS parent, size, count FROM folders_raw'
+                    where.append('parent_id IS NULL')
+                else:
+                    base_folders = 'SELECT path, ? AS parent, size, count FROM folders_raw'
+                    values.append(self.folder)
+                    where.append('parent_id = (SELECT id FROM folders_raw WHERE path=?)')
+                    values.append(self.folder)
+            else:
+                base_folders = 'SELECT * FROM folders'
+                where.append('parent IS ?')
+                values.append(self.folder)
             if search:
                 where.append('instr(lower(path), ?) > 0')
                 values.append(search)
             sql_key = 'size' if key in ('share', 'disk_total', 'disk_used', 'disk_free', 'disk_pct') else key
-            return columns, self.sorted_query('SELECT * FROM folders', where, sql_key, descending, columns, 'path'), values
+            return columns, self.sorted_query(base_folders, where, sql_key, descending, columns, 'path'), values
         cutoffs = [int((time.time() - days * engine.DAY) * 1_000_000_000) for days in (30, 90, 365)]
         bins = 'CASE WHEN mtime > ? THEN 0 WHEN mtime > ? THEN 1 WHEN mtime > ? THEN 2 ELSE 3 END'
         if mode in ('types', 'age'):
             group = 'kind' if mode == 'types' else 'age'
             label = t('col.file_type') if mode == 'types' else t('col.modified_age')
             columns = [(group, label, 530), ('size', t('col.total_size'), 165), ('count', t('col.file_count'), 130)]
-            source = 'files' if mode == 'types' else f'(SELECT size, {bins} AS age FROM files)'
+            tbl = 'files_raw' if norm else 'files'
+            source = tbl if mode == 'types' else f'(SELECT size, {bins} AS age FROM {tbl})'
             if mode == 'age':
                 values.extend(cutoffs)
             elif search:
@@ -1652,11 +2042,20 @@ class App:
         elif mode == 'downloads':
             # Range scans on the indexed path column; instr() over every row took seconds.
             roots = self.download_roots()
-            ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in roots) or '0'
-            base = f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) SELECT f.* FROM f'
-            for root in roots:
-                prefix = root.rstrip(os.sep) + os.sep
-                values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
+            if norm:
+                dl_conds = ' OR '.join('(path = ? OR (path >= ? AND path < ?))' for _ in roots) or '0'
+                base = (f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE id IN '
+                        f'(SELECT id FROM files_raw WHERE folder_id IN (SELECT id FROM folders_raw WHERE {dl_conds}))) '
+                        f'SELECT f.* FROM f')
+                for root in roots:
+                    prefix = root.rstrip(os.sep) + os.sep
+                    values.extend((root, prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
+            else:
+                ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in roots) or '0'
+                base = f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) SELECT f.* FROM f'
+                for root in roots:
+                    prefix = root.rstrip(os.sep) + os.sep
+                    values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
         elif mode == 'growth':
             base = 'SELECT f.*, g.previous, g.delta, g.change FROM files f JOIN growth g ON f.id=g.id'
             columns = [('change', t('col.change'), 95), ('delta', t('col.delta'), 110), ('previous', t('col.previous'), 100), *columns]
@@ -1664,7 +2063,10 @@ class App:
             base = 'SELECT f.*, p.rank, p.estimate, p.action, p.keep FROM files f JOIN plan p ON f.id=p.id'
             columns = [('rank', t('col.rank'), 70), ('action', t('col.plan_source'), 100), ('estimate', t('col.estimate_bytes'), 115), *columns]
         if self.file_folder is not None:
-            where.append('folder=?')
+            if norm and mode in ('large', 'old', 'all'):
+                where.append('f.id IN (SELECT id FROM files_raw WHERE folder_id = (SELECT id FROM folders_raw WHERE path=?))')
+            else:
+                where.append('folder=?')
             values.append(self.file_folder)
         if self.type_filter is not None:
             where.append('kind=?')
@@ -1702,8 +2104,13 @@ class App:
             if row and row[0] not in roots:
                 roots.append(row[0])
                 self.download_sources.append(f'{row[0]}（{source}）')
-        for row in connection.execute('''SELECT path FROM folders WHERE parent IS NULL OR parent IN
-                                         (SELECT path FROM folders WHERE parent IS NULL)'''):
+        if engine.is_normalized(connection):
+            dl_top_sql = '''SELECT path FROM folders_raw WHERE parent_id IS NULL OR parent_id IN
+                            (SELECT id FROM folders_raw WHERE parent_id IS NULL)'''
+        else:
+            dl_top_sql = '''SELECT path FROM folders WHERE parent IS NULL OR parent IN
+                            (SELECT path FROM folders WHERE parent IS NULL)'''
+        for row in connection.execute(dl_top_sql):
             if Path(row[0]).name.lower() in ('download', 'downloads', '下載') and row[0] not in roots:
                 roots.append(row[0])
                 self.download_sources.append(t('subtitle.downloads_root_tag', path=row[0]))
@@ -1884,12 +2291,16 @@ class App:
             self.table.insert('', 'end', values=[t('label.loading'), *([''] * (len(columns) - 1))])
             self.page_text.set(t('label.loading'))
             self.detail.set('')
-        uri = self.database.resolve().as_uri() + '?mode=ro'
+        db_path = self.active_database_path
+        if db_path is None:
+            return
+        uri = db_path.resolve().as_uri() + '?mode=ro'
         mode, folder, page = self.mode, self.folder, self.page
-        count_key = (statement, tuple(values), self.scan_date, self.count)
+        is_preview = (self.job == 'scan' and self.preview_db is not None)
+        count_key = (statement, tuple(values), self.scan_date, self.count, is_preview)
         cached = self.page_count[1] if self.page_count[0] == count_key else None
         viz_ctx = self.viz_context(mode) if mode in VIZ_MODES else None
-        viz_key = (mode, viz_ctx, self.scan_date, self.count, self.total,
+        viz_key = (mode, viz_ctx, self.scan_date, self.count, self.total, is_preview,
                    self.dupe_summary, self.baseline_info, self.plan_info) if mode in VIZ_MODES else None
         viz_hit = viz_key is not None and self.viz_cache is not None and self.viz_cache[0] == viz_key
         if viz_hit:
@@ -1902,8 +2313,24 @@ class App:
             self.view_connection = connection
             try:
                 rows = connection.execute(statement + ' LIMIT ? OFFSET ?', (*values, PAGE + 1, page * PAGE)).fetchall()
-                chart = connection.execute('SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 24',
-                                           (folder,)).fetchall() if mode == 'overview' else []
+                if mode == 'overview':
+                    if engine.is_normalized(connection):
+                        if folder is None:
+                            chart = connection.execute(
+                                'SELECT path, NULL AS parent, size, count FROM folders_raw WHERE parent_id IS NULL AND size > 0 ORDER BY size DESC LIMIT 24'
+                            ).fetchall()
+                        else:
+                            chart = connection.execute(
+                                'SELECT path, ? AS parent, size, count FROM folders_raw WHERE parent_id = (SELECT id FROM folders_raw WHERE path=?) AND size > 0 ORDER BY size DESC LIMIT 24',
+                                (folder, folder),
+                            ).fetchall()
+                    else:
+                        chart = connection.execute(
+                            'SELECT * FROM folders WHERE parent IS ? AND size > 0 ORDER BY size DESC LIMIT 24',
+                            (folder,),
+                        ).fetchall()
+                else:
+                    chart = []
                 self.events.put(('view', (token, columns, rows, chart, preserve_scroll)))
                 if cached is None and (rows or page):
                     total = connection.execute(f'SELECT count(*) FROM ({statement})', values).fetchone()[0]
@@ -1923,11 +2350,12 @@ class App:
 
     def viz_context(self, mode):
         """Snapshot filter parameters on the main thread for thread-safe chart queries."""
+        preview = self.preview_stats if (self.job == 'scan' and self.preview_db is not None) else None
         if mode == 'types':
-            return ('types', self.query_text)
+            return ('types', self.query_text, preview)
         if mode == 'age':
             cutoffs = tuple(int((time.time() - days * engine.DAY) * 1_000_000_000) for days in (30, 90, 365))
-            return ('age', cutoffs)
+            return ('age', cutoffs, preview)
         if mode == 'models':
             return ('models', self.query_text)
         if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
@@ -1937,7 +2365,7 @@ class App:
             old_cutoff = int((time.time() - (self.old_days(quiet=True) or 365) * engine.DAY) * 1_000_000_000) if mode == 'old' else None
             dl_roots = tuple(self.download_roots()) if mode == 'downloads' else ()
             return (mode, self.query_text, self.file_folder, self.type_filter, self.age_filter,
-                    cutoffs, large_min, old_cutoff, dl_roots)
+                    cutoffs, large_min, old_cutoff, dl_roots, preview)
         if mode == 'growth':
             return ('growth',)
         if mode == 'plan':
@@ -1948,24 +2376,31 @@ class App:
         """Run lightweight chart aggregate queries (safe on worker or main thread)."""
         if connection is None:
             return None
+        norm = engine.is_normalized(connection)
         if mode == 'types':
-            _, search = ctx
+            _, search, preview = ctx
+            if preview is not None and not search:
+                return ([tuple(item) for item in preview.get('by_kind', ())], int(preview.get('total', 0)))
             if search:
                 cond, params = kind_search_sql(search)
                 where = f' WHERE {cond}'
             else:
                 where, params = '', ()
+            tbl = 'files_raw' if norm else 'files'
             rows = [(r['kind'], r['size'] or 0, r['count']) for r in connection.execute(
-                f'SELECT kind, coalesce(sum(size), 0) AS size, count(*) AS count FROM files{where} GROUP BY kind ORDER BY size DESC LIMIT 8',
+                f'SELECT kind, coalesce(sum(size), 0) AS size, count(*) AS count FROM {tbl}{where} GROUP BY kind ORDER BY size DESC LIMIT 8',
                 params,
             ).fetchall()]
-            total = connection.execute(f'SELECT coalesce(sum(size), 0) FROM files{where}', params).fetchone()[0]
+            total = connection.execute(f'SELECT coalesce(sum(size), 0) FROM {tbl}{where}', params).fetchone()[0]
             return rows, total
         if mode == 'age':
-            _, cutoffs = ctx
+            _, cutoffs, preview = ctx
+            if preview is not None:
+                return {idx: (int(pair[0]), int(pair[1])) for idx, pair in enumerate(preview.get('by_age', ()))}
+            tbl = 'files_raw' if norm else 'files'
             bins = 'CASE WHEN mtime > ? THEN 0 WHEN mtime > ? THEN 1 WHEN mtime > ? THEN 2 ELSE 3 END'
             rows = connection.execute(
-                f'SELECT age, coalesce(sum(size), 0) AS size, count(*) AS count FROM (SELECT size, {bins} AS age FROM files) GROUP BY age',
+                f'SELECT age, coalesce(sum(size), 0) AS size, count(*) AS count FROM (SELECT size, {bins} AS age FROM {tbl}) GROUP BY age',
                 cutoffs,
             ).fetchall()
             return {r['age']: (r['size'] or 0, r['count']) for r in rows}
@@ -1973,19 +2408,33 @@ class App:
             _, search = ctx
             return self.model_rows(connection, search)
         if mode in ('large', 'dupes', 'downloads', 'old', 'all'):
-            _, search, file_folder, type_filter, age_filter, cutoffs, large_min, old_cutoff, dl_roots = ctx
+            _, search, file_folder, type_filter, age_filter, cutoffs, large_min, old_cutoff, dl_roots, preview = ctx
+            if (preview is not None and mode == 'all' and not search and file_folder is None
+                    and type_filter is None and age_filter is None):
+                by_adv = preview.get('by_advice') or {}
+                return {k: (int(v[0]), int(v[1])) for k, v in by_adv.items()}
             where, values = [], []
+            use_raw = norm and not search
+            ftbl = 'files_raw' if use_raw else 'files'
             if mode == 'dupes':
-                prefix_sql = 'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM files f JOIN duplicates d ON f.id=d.id'
+                prefix_sql = f'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM {ftbl} f JOIN duplicates d ON f.id=d.id'
             elif mode == 'downloads':
-                ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in dl_roots) or '0'
-                prefix_sql = (f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) '
-                              'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM f')
-                for root in dl_roots:
-                    prefix = root.rstrip(os.sep) + os.sep
-                    values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
+                if use_raw:
+                    dl_conds = ' OR '.join('(path = ? OR (path >= ? AND path < ?))' for _ in dl_roots) or '0'
+                    prefix_sql = f'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM files_raw f'
+                    where.append(f'f.folder_id IN (SELECT id FROM folders_raw WHERE {dl_conds})')
+                    for root in dl_roots:
+                        prefix = root.rstrip(os.sep) + os.sep
+                        values.extend((root, prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
+                else:
+                    ranges = ' OR '.join('(path >= ? AND path < ?)' for _ in dl_roots) or '0'
+                    prefix_sql = (f'WITH f AS MATERIALIZED (SELECT * FROM files WHERE {ranges}) '
+                                  'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM f')
+                    for root in dl_roots:
+                        prefix = root.rstrip(os.sep) + os.sep
+                        values.extend((prefix, prefix[:-1] + chr(ord(os.sep) + 1)))
             else:
-                prefix_sql = 'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM files f'
+                prefix_sql = f'SELECT f.advice, coalesce(sum(f.size), 0) AS size, count(*) AS count FROM {ftbl} f'
                 if mode == 'large':
                     where.append('f.size >= ?')
                     values.append(large_min)
@@ -1993,7 +2442,10 @@ class App:
                     where.append('f.mtime <= ?')
                     values.append(old_cutoff)
             if file_folder is not None:
-                where.append('f.folder=?')
+                if use_raw:
+                    where.append('f.folder_id = (SELECT id FROM folders_raw WHERE path=?)')
+                else:
+                    where.append('f.folder=?')
                 values.append(file_folder)
             if type_filter is not None:
                 where.append('f.kind=?')
@@ -2355,7 +2807,8 @@ class App:
         elif self.mode == 'overview' and display_rows:
             if self.folder is not None and self.result_db is not None:
                 try:
-                    parent_row = self.result_db.execute('SELECT size FROM folders WHERE path=?', (self.folder,)).fetchone()
+                    tbl = 'folders_raw' if engine.is_normalized(self.result_db) else 'folders'
+                    parent_row = self.result_db.execute(f'SELECT size FROM {tbl} WHERE path=?', (self.folder,)).fetchone()
                     parent_total = parent_row['size'] if parent_row and parent_row['size'] else 0
                 except sqlite3.Error:
                     parent_total = 0
@@ -3402,16 +3855,33 @@ class App:
                         errors.extend(t('dialog.stopped_suffix', path=entry['path']) for entry in rows[index:])
                         break
                 if removed:
+                    try:
+                        Path(str(self.database) + '.seal').unlink(missing_ok=True)
+                    except OSError:
+                        pass
                     with connection:
-                        for row in removed:
-                            connection.execute('DELETE FROM files WHERE id=?', (row['id'],))
-                            connection.execute('''
-                                WITH RECURSIVE ancestors(path) AS (
-                                    SELECT ? UNION ALL SELECT f.parent FROM folders f
-                                    JOIN ancestors a ON f.path=a.path WHERE f.parent IS NOT NULL
-                                ) UPDATE folders SET size=size-?, count=count-1
-                                  WHERE path IN (SELECT path FROM ancestors)
-                            ''', (row['folder'], row['size']))
+                        if engine.is_normalized(connection):
+                            for row in removed:
+                                connection.execute('DELETE FROM files_raw WHERE id=?', (row['id'],))
+                                connection.execute('''
+                                    WITH RECURSIVE ancestors(id) AS (
+                                        SELECT id FROM folders_raw WHERE path=?
+                                        UNION ALL
+                                        SELECT f.parent_id FROM folders_raw f
+                                        JOIN ancestors a ON f.id=a.id WHERE f.parent_id IS NOT NULL
+                                    ) UPDATE folders_raw SET size=size-?, count=count-1
+                                      WHERE id IN (SELECT id FROM ancestors)
+                                ''', (row['folder'], row['size']))
+                        else:
+                            for row in removed:
+                                connection.execute('DELETE FROM files WHERE id=?', (row['id'],))
+                                connection.execute('''
+                                    WITH RECURSIVE ancestors(path) AS (
+                                        SELECT ? UNION ALL SELECT f.parent FROM folders f
+                                        JOIN ancestors a ON f.path=a.path WHERE f.parent IS NOT NULL
+                                    ) UPDATE folders SET size=size-?, count=count-1
+                                      WHERE path IN (SELECT path FROM ancestors)
+                                ''', (row['folder'], row['size']))
                         connection.execute('DELETE FROM duplicates')
                         connection.execute('DELETE FROM plan')
                         connection.execute('DELETE FROM growth')
@@ -3429,11 +3899,69 @@ class App:
 
 
 def remove_database(path):
-    for suffix in ('', '-wal', '-shm', '-journal'):
+    for suffix in ('', '.seal', '-wal', '-shm', '-journal'):
         try:
             Path(str(path) + suffix).unlink(missing_ok=True)
         except OSError:
             return
+
+
+def _scan_db_targets(directory):
+    base = Path(directory)
+    scan_targets = []
+    if base.is_dir():
+        for pattern in ('scan-*.sqlite*', 'mft-*.sqlite*', 'preview-*.sqlite*'):
+            scan_targets.extend(p for p in base.glob(pattern) if p.is_file())
+        last_scan = base / 'last-scan.json'
+        if last_scan.is_file():
+            scan_targets.append(last_scan)
+    baseline_targets = []
+    bdir = base / 'baselines'
+    if bdir.is_dir():
+        baseline_targets.extend(p for p in bdir.glob('*.sqlite*') if p.is_file())
+    return scan_targets, baseline_targets
+
+
+def scan_storage_stats(directory):
+    scan_targets, baseline_targets = _scan_db_targets(directory)
+
+    def _sum(paths):
+        total = 0
+        for p in paths:
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+        return total
+
+    scan_bytes = _sum(scan_targets)
+    baseline_bytes = _sum(baseline_targets)
+    return {
+        'scan_bytes': scan_bytes,
+        'scan_files': len(scan_targets),
+        'baseline_bytes': baseline_bytes,
+        'baseline_files': len(baseline_targets),
+        'total_bytes': scan_bytes + baseline_bytes,
+        'total_files': len(scan_targets) + len(baseline_targets),
+    }
+
+
+def purge_scan_databases(directory):
+    scan_targets, baseline_targets = _scan_db_targets(directory)
+    deleted = 0
+    freed = 0
+    for path in [*scan_targets, *baseline_targets]:
+        try:
+            sz = path.stat().st_size
+        except OSError:
+            sz = 0
+        try:
+            path.unlink(missing_ok=True)
+            deleted += 1
+            freed += sz
+        except OSError:
+            pass
+    return deleted, freed
 
 
 def read_scan_metadata(directory):
@@ -3485,6 +4013,10 @@ def main():
         raise SystemExit(t('app.win_only'))
     if sys.argv[1:] == ['--smoke-test']:
         assert engine.fingerprint_algorithm() == 'blake3'
+        exe = native_scanner.find_binary()
+        if exe is not None:
+            assert subprocess.run([str(exe), '--version'], capture_output=True, check=True,
+                                  creationflags=cleaners.NO_WINDOW).returncode == 0
         for code in i18n.SUPPORTED_CODES:
             with i18n.resource_path('locales', f'{code}.json').open(encoding='utf-8') as stream:
                 assert json.load(stream)

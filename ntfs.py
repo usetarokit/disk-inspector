@@ -4,6 +4,7 @@ import ctypes as ct
 import os
 import re
 import stat
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 from ctypes import wintypes as wt
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from struct import unpack_from
 
 import cleaners
+from mft_cache import MftCache
 from i18n import t
 
 
@@ -78,6 +80,7 @@ def volume_reader(root):
         if not ioctl(handle, FSCTL_GET_NTFS_VOLUME_DATA, None, 0, buffer, len(buffer), ct.byref(counts), None):
             raise ct.WinError(ct.get_last_error())
         require(counts.value >= 104 and unpack_from('<HH', buffer, 100) == (3, 1), t('ntfs.err.need_31'))
+        serial = unpack_from('<Q', buffer, 0)[0]
         clusters = unpack_from('<q', buffer, 16)[0]
         sector, cluster, record = unpack_from('<III', buffer, 40)
         length, location = unpack_from('<qq', buffer, 56)
@@ -100,23 +103,26 @@ def volume_reader(root):
             require(counts.value == padded, t('ntfs.err.short_read'))
             return ct.string_at(address, size)
 
-        yield read_at, sector, cluster, record, length, location, clusters
+        yield read_at, sector, cluster, record, length, location, clusters, serial
     finally:
         close(handle)
 
 
 def fixed_record(raw, sector):
-    require(raw[:4] == b'FILE', t('ntfs.err.bad_magic'))
+    if raw[:4] != b'FILE':
+        raise UnsupportedMft(t('ntfs.err.bad_magic'))
     offset, count = unpack_from('<HH', raw, 4)
-    require(count >= 2 and 8 <= offset and offset + 2 * count <= len(raw)
-            and len(raw) % (count - 1) == 0, t('ntfs.err.bad_usa'))
+    if not (count >= 2 and 8 <= offset and offset + 2 * count <= len(raw) and len(raw) % (count - 1) == 0):
+        raise UnsupportedMft(t('ntfs.err.bad_usa'))
     stride = len(raw) // (count - 1)
-    require(stride in (512, sector), t('ntfs.err.bad_stride'))
+    if stride not in (512, sector):
+        raise UnsupportedMft(t('ntfs.err.bad_stride'))
     fixed = bytearray(raw)
     sequence = raw[offset:offset + 2]
     for index in range(1, count):
         end = index * stride
-        require(raw[end - 2:end] == sequence, t('ntfs.err.inconsistent'))
+        if raw[end - 2:end] != sequence:
+            raise UnsupportedMft(t('ntfs.err.inconsistent'))
         start = offset + 2 * index
         fixed[end - 2:end] = raw[start:start + 2]
     return fixed
@@ -141,7 +147,8 @@ def attributes(record):
 
 def resident(attribute):
     size, offset = unpack_from('<IH', attribute, 16)
-    require(24 <= offset <= len(attribute) and size <= len(attribute) - offset, t('ntfs.err.bad_resident'))
+    if not (24 <= offset <= len(attribute) and size <= len(attribute) - offset):
+        raise UnsupportedMft(t('ntfs.err.bad_resident'))
     return attribute[offset:offset + size]
 
 
@@ -188,6 +195,7 @@ class Record:
     reparse: bool
     split: bool
     tag: int = 0
+    has_ea: bool = False
 
 
 def parse_record(raw, sector, number):
@@ -195,31 +203,36 @@ def parse_record(raw, sector, number):
         return None, 0
     fixed = fixed_record(raw, sector)
     sequence = unpack_from('<H', fixed, 16)[0]
-    require(sequence != 0, t('ntfs.err.no_seq'))
+    if sequence == 0:
+        raise UnsupportedMft(t('ntfs.err.no_seq'))
     base = unpack_from('<Q', fixed, 32)[0]
     record = Record(number | (sequence << 48), bool(fixed[22] & 2), [], None, None, False, False)
     view = memoryview(fixed)
     offset, _, used = unpack_from('<HHI', fixed, 20)
-    require(24 <= offset < used <= len(fixed), t('ntfs.err.bad_attr_bounds'))
+    if not 24 <= offset < used <= len(fixed):
+        raise UnsupportedMft(t('ntfs.err.bad_attr_bounds'))
     while offset + 4 <= used:
         kind = unpack_from('<I', fixed, offset)[0]
         if kind == 0xffffffff:
             return record, base
-        require(offset + 16 <= used, t('ntfs.err.bad_attr_header'))
+        if offset + 16 > used:
+            raise UnsupportedMft(t('ntfs.err.bad_attr_header'))
         length, form, named = unpack_from('<IBB', fixed, offset + 4)
-        require(form <= 1 and length >= (64 if form else 24) and length % 8 == 0
-                and offset + length <= used, t('ntfs.err.bad_attr_len'))
+        if not (form <= 1 and length >= (64 if form else 24) and length % 8 == 0 and offset + length <= used):
+            raise UnsupportedMft(t('ntfs.err.bad_attr_len'))
         attr = view[offset:offset + length]
         if kind == 0x10 and not form:
             value = resident(attr)
-            require(len(value) >= 36, t('ntfs.err.bad_times'))
+            if len(value) < 36:
+                raise UnsupportedMft(t('ntfs.err.bad_times'))
             creation, modified = unpack_from('<QQ', value)
             record.times = (filetime(creation), filetime(modified), unpack_from('<I', value, 32)[0])
         elif kind == 0x20:
             record.split = True
         elif kind == 0x30 and not form:
             value = resident(attr)
-            require(len(value) >= 66 and 66 + value[64] * 2 <= len(value) and value[65] <= 3, t('ntfs.err.bad_name'))
+            if not (len(value) >= 66 and 66 + value[64] * 2 <= len(value) and value[65] <= 3):
+                raise UnsupportedMft(t('ntfs.err.bad_name'))
             name = value[66:66 + value[64] * 2].tobytes().decode('utf-16-le', errors='surrogatepass')
             record.names.append((unpack_from('<Q', value)[0], value[65], name))
         elif kind == 0x80 and not named:
@@ -227,7 +240,10 @@ def parse_record(raw, sector, number):
                 record.size = len(resident(attr))
             elif unpack_from('<Q', attr, 16)[0] == 0:
                 record.size = unpack_from('<q', attr, 48)[0]
-                require(record.size >= 0, t('ntfs.err.bad_size'))
+                if record.size < 0:
+                    raise UnsupportedMft(t('ntfs.err.bad_size'))
+        elif kind in (0xD0, 0xE0):
+            record.has_ea = True
         elif kind == 0xC0:
             record.reparse = True
             if not form:
@@ -264,29 +280,101 @@ class Entry:
         return False
 
 
+@dataclass(slots=True)
+class ConflictedEntry:
+    name: str
+    path: str
+    parent_reference: int
+    references: set[int]
+    trace: object
+
+    def stat(self, *, follow_symlinks=False):
+        # Never insert either candidate into the scan's actionable inventory.
+        if self.trace:
+            live_reference = None
+            try:
+                parent = os.lstat(os.path.dirname(self.path))
+                if parent.st_ino != self.parent_reference or cleaners.unsafe(parent):
+                    outcome = 'parent_changed'
+                else:
+                    live_reference = os.lstat(self.path).st_ino
+                    outcome = 'matched' if live_reference in self.references else 'replaced'
+            except FileNotFoundError:
+                outcome = 'missing'
+            except OSError:
+                outcome = 'unavailable'
+            self.trace('mft_name_resolution', path=self.path, parent=self.parent_reference,
+                       candidates=sorted(self.references), live_reference=live_reference,
+                       outcome=outcome, action='skip')
+        raise OSError(t('ntfs.err.conflict_skipped'))
+
+
+@dataclass(slots=True)
+class AttributeCheckEntry:
+    name: str
+    path: str
+    reference: int
+    directories: dict
+
+    def stat(self, *, follow_symlinks=False):
+        # 0x40000 on disk can denote extended attributes. Ask Windows for the
+        # live flags before applying the recall/offline policy to this entry.
+        meta = os.lstat(self.path)
+        if meta.st_ino != self.reference:
+            raise OSError(t('engine.err.changed_since_scan'))
+        if stat.S_ISDIR(meta.st_mode) and not cleaners.unsafe(meta):
+            self.directories[self.path] = self.reference
+        return meta
+
+    def is_symlink(self):
+        return False
+
+
 class Index:
-    def __init__(self, root, reference, children):
+    def __init__(self, root, reference, children, conflicts, trace):
         self.children = children
         self.directories = {root: reference}
+        self.conflicts = conflicts
+        self.trace = trace
 
     def scandir(self, path):
         # This generator has the same close/iteration interface as os.scandir.
         parent = self.directories.pop(path)
-        for reference, name, meta in self.children.pop(parent, ()):
+        siblings = self.children.pop(parent, None)
+        if siblings is None:
+            return
+        conflicts = self.conflicts.pop(parent, None)
+        for name, (reference, meta) in siblings.items():
             child = os.path.join(path, name)
+            if conflicts and name in conflicts:
+                yield ConflictedEntry(name, child, parent, conflicts[name], self.trace)
+                continue
+            if meta.st_file_attributes & 0x40000 and not meta.st_file_attributes & (0x1000 | 0x400000):
+                yield AttributeCheckEntry(name, child, reference, self.directories)
+                continue
             if stat.S_ISDIR(meta.st_mode) and not cleaners.unsafe(meta):
                 self.directories[child] = reference
             yield Entry(name, child, meta)
 
 
-def build_index(root, reader, cancel, progress):
-    read, sector, cluster, size, length, location, clusters = reader
+def decode_records(block, sector, size, start):
+    for offset in range(0, len(block), size):
+        number = start + offset // size
+        if number == ROOT_RECORD or number >= 16:
+            record, base = parse_record(block[offset:offset + size], sector, number)
+            if record is not None:
+                yield record, base
+
+
+def build_index(root, reader, cancel, progress, trace=None, cache=None):
+    read, sector, cluster, size, length, location, clusters, *_ = reader
     first = fixed_record(read(location * cluster, size), sector)
     runs = mft_runs(first, clusters, cluster, length)
     ordered = sorted(runs)
     require(runs[0][0] == location * cluster and all(a + count <= b for (a, count), (b, _) in zip(ordered, ordered[1:])),
             t('ntfs.err.overlap'))
-    children = defaultdict(list)
+    children = defaultdict(dict)
+    conflicts = defaultdict(dict)
     split = {}
     extensions = defaultdict(list)
     number = 0
@@ -294,25 +382,63 @@ def build_index(root, reader, cancel, progress):
 
     def add(record):
         # DOS aliases are alternate spellings of the long name, not additional hard links.
-        names = [entry for entry in record.names if entry[1] != 2] or record.names
-        if not names:
+        if not record.names:
             return
-        require(record.times is not None and (not record.directory or len({(p, n) for p, _, n in names}) == 1),
-                t('ntfs.err.missing_times'))
+        if len(record.names) == 1:
+            parent, _, name = record.names[0]
+            links = ((parent, name),)
+        else:
+            names = [entry for entry in record.names if entry[1] != 2] or record.names
+            links = dict.fromkeys((parent, name) for parent, _, name in names)
+        if record.times is None or (record.directory and len(links) != 1):
+            raise UnsupportedMft(t('ntfs.err.missing_times'))
         created, modified, attrs = record.times
         attrs |= REPARSE if record.reparse else 0
+        if record.has_ea and not attrs & REPARSE:
+            # FILE_ATTRIBUTE_EA on disk shares a bit with RECALL_ON_OPEN in
+            # enumeration results. The EA attribute confirms the on-disk meaning.
+            attrs &= ~0x40000
         # Files with no default data stream (for example, ADS-only files) have size zero.
         meta = EntryMeta(stat.S_IFDIR if record.directory else stat.S_IFREG, record.size or 0, modified, created, attrs,
                          record.tag)
-        for parent, name in dict.fromkeys((parent, name) for parent, _, name in names):
+        for parent, name in links:
             if parent & REF_MASK < 16 and parent & REF_MASK != ROOT_RECORD:
                 continue
-            require(bool(name) and not name.endswith(('.', ' ')) and not INVALID_NAME.search(name)
-                    and name.split('.', 1)[0].rstrip().upper() not in _RESERVED_BASES, t('ntfs.err.unsafe_name'))
-            children[parent].append((record.reference, name, meta))
+            if (not name or name.endswith(('.', ' ')) or INVALID_NAME.search(name)
+                    or name.split('.', 1)[0].rstrip().upper() in _RESERVED_BASES):
+                raise UnsupportedMft(t('ntfs.err.unsafe_name'))
+            siblings = children[parent]
+            if name in siblings:
+                if trace:
+                    trace('mft_name_conflict', root=root, parent=parent, name=name,
+                          first_reference=siblings[name][0], second_reference=record.reference)
+                references = conflicts[parent].setdefault(name, {siblings[name][0]})
+                references.add(record.reference)
+                continue
+            siblings[name] = (record.reference, meta)
 
+    block_bytes = size * 256
     processed = 0
     tail = b''
+
+    def consume(block):
+        nonlocal number, root_ref
+        records = (decode_records(block, sector, size, number) if cache is None else
+                   cache.records(block, sector, size, number, decode_records, Record))
+        for record, base in records:
+            if record.reference & REF_MASK == ROOT_RECORD:
+                if not record.directory or base:
+                    raise UnsupportedMft(t('ntfs.err.no_root'))
+                root_ref = record.reference
+            elif base:
+                if base & REF_MASK >= 16:
+                    extensions[base].append(record)
+            elif record.split:
+                split[record.reference] = record
+            else:
+                add(record)
+        number += len(block) // size
+
     for offset, extent_size in runs:
         remaining = min(extent_size, length - processed)
         while remaining:
@@ -320,31 +446,25 @@ def build_index(root, reader, cancel, progress):
                 return None
             chunk = min(remaining, BLOCK)
             data = tail + read(offset, chunk)
-            end = len(data) // size * size
+            full = len(data) // block_bytes * block_bytes
             view = memoryview(data)
-            for start in range(0, end, size):
-                if number == ROOT_RECORD or number >= 16:
-                    record, base = parse_record(view[start:start + size], sector, number)
-                    if record is not None:
-                        if number == ROOT_RECORD:
-                            require(record.directory and not base, t('ntfs.err.no_root'))
-                            root_ref = record.reference
-                        elif base:
-                            if base & REF_MASK >= 16:
-                                extensions[base].append(record)
-                        elif record.split:
-                            split[record.reference] = record
-                        else:
-                            add(record)
-                number += 1
-            tail = data[end:]
+            for offset_in_chunk in range(0, full, block_bytes):
+                consume(view[offset_in_chunk:offset_in_chunk + block_bytes])
+            tail = data[full:]
             offset += chunk
             remaining -= chunk
             processed += chunk
             progress(number, length // size)
         if processed >= length:
             break
-    require(root_ref is not None and processed == length and not tail, t('ntfs.err.incomplete'))
+    if cancel.is_set():
+        return None
+    if tail and len(tail) % size == 0:
+        consume(memoryview(tail))
+        tail = b''
+        progress(number, length // size)
+    if root_ref is None or processed != length or tail:
+        raise UnsupportedMft(t('ntfs.err.incomplete'))
     for reference, record in split.items():
         if cancel.is_set():
             return None
@@ -354,16 +474,51 @@ def build_index(root, reader, cancel, progress):
                 record.size = extra.size
             if record.times is None:
                 record.times = extra.times
+            record.has_ea |= extra.has_ea
             record.reparse |= extra.reparse
             record.tag = record.tag or extra.tag
         add(record)
     # Stale extension records can be observed during volume changes; the directory walk is safer then.
-    require(not extensions, t('ntfs.err.ext_mismatch'))
-    for entries in children.values():
-        require(len(entries) == len({name for _, name, _ in entries}), t('ntfs.err.dup_path'))
-    return Index(root, root_ref, children)
+    if extensions:
+        raise UnsupportedMft(t('ntfs.err.ext_mismatch'))
+    return Index(root, root_ref, children, conflicts, trace)
 
 
-def open_index(root, cancel, progress):
-    with volume_reader(root) as reader:
-        return build_index(root, reader, cancel, progress)
+def open_index(root, cancel, progress, *, trace=None, conflict_trace=None, cache_dir=None):
+
+    started = time.perf_counter()
+    read_seconds = 0.0
+    read_bytes = 0
+    cache = None
+    index = None
+    try:
+        with volume_reader(root) as reader:
+            if cache_dir is not None:
+                volume_serial = reader[7] if len(reader) > 7 else None
+                cache = MftCache(cache_dir, root[0].upper(), volume_serial=volume_serial)
+            if trace is None:
+                index = build_index(root, reader, cancel, progress, conflict_trace, cache)
+                return index
+            read, *geometry = reader
+
+            def timed_read(offset, size):
+                nonlocal read_seconds, read_bytes
+                before = time.perf_counter()
+                try:
+                    data = read(offset, size)
+                    read_bytes += len(data)
+                    return data
+                finally:
+                    read_seconds += time.perf_counter() - before
+
+            index = build_index(root, (timed_read, *geometry), cancel, progress, trace, cache)
+            return index
+    finally:
+        if cache is not None:
+            cache.finish(index is not None)
+            if trace:
+                trace('mft_cache', root=root, hit_blocks=cache.hits, decoded_blocks=cache.misses)
+        if trace:
+            elapsed = time.perf_counter() - started
+            trace('mft_attempt', root=root, seconds=elapsed, read_seconds=read_seconds,
+                  read_bytes=read_bytes, setup_parse_build_seconds=elapsed - read_seconds)

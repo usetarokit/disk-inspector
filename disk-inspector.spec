@@ -5,11 +5,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
+SCANNER_EXE = ROOT / 'native' / 'tarodisk-scanner' / 'target' / 'release' / 'tarodisk-scanner.exe'
+if not SCANNER_EXE.is_file():
+    raise FileNotFoundError(f'Missing native scanner executable: {SCANNER_EXE}')
 
 a = Analysis(
     [str(ROOT / 'app.py')],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=[(str(SCANNER_EXE), '.')],
     datas=[
         (str(ROOT / 'LICENSE'), '.'),
         (str(Path(sys.base_prefix) / 'LICENSE.txt'), 'licenses/python'),

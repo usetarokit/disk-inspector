@@ -22,6 +22,7 @@ except ImportError:
     _blake3 = None
 
 import cleaners
+import native_scanner
 import ntfs
 import verdict
 from i18n import t
@@ -32,8 +33,8 @@ REPARSE = 0x400
 OFFLINE_OR_RECALL = 0x1000 | 0x40000 | 0x400000
 SAMPLE = 256 * 1024
 BLOCK = 4 * 1024 * 1024
-SCHEMA_VERSION = 5
-TABLES_SCHEMA = """
+SCHEMA_VERSION = 6
+LEGACY_SCHEMA = """
 CREATE TABLE files (
     id INTEGER PRIMARY KEY, path TEXT, folder TEXT, name TEXT, ext TEXT,
     kind TEXT, what TEXT, advice TEXT, reason TEXT, size INTEGER, mtime INTEGER, ctime INTEGER
@@ -43,15 +44,57 @@ CREATE TABLE issues (id INTEGER PRIMARY KEY, path TEXT, reason TEXT);
 CREATE TABLE duplicates (id INTEGER PRIMARY KEY, digest TEXT, reclaim INTEGER, links INTEGER);
 CREATE TABLE growth (id INTEGER PRIMARY KEY, previous INTEGER, delta INTEGER, change TEXT);
 CREATE TABLE plan (rank INTEGER PRIMARY KEY, id INTEGER UNIQUE, estimate INTEGER, action TEXT, keep TEXT);
-"""
-INDEXES_SCHEMA = """
 CREATE UNIQUE INDEX IF NOT EXISTS files_path ON files(path);
 CREATE INDEX IF NOT EXISTS files_size ON files(size DESC);
 CREATE INDEX IF NOT EXISTS files_advice ON files(advice);
 CREATE INDEX IF NOT EXISTS folders_parent ON folders(parent, size DESC);
 CREATE INDEX IF NOT EXISTS duplicates_digest ON duplicates(digest);
 """
+TABLES_SCHEMA = """
+CREATE TABLE strings (id INTEGER PRIMARY KEY, val TEXT UNIQUE NOT NULL);
+CREATE TABLE folders_raw (id INTEGER PRIMARY KEY, path TEXT NOT NULL, parent_id INTEGER, size INTEGER NOT NULL, count INTEGER NOT NULL);
+CREATE TABLE files_raw (
+    id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL, name TEXT NOT NULL, ext TEXT NOT NULL,
+    kind TEXT NOT NULL, what_id INTEGER NOT NULL, advice TEXT NOT NULL, reason_id INTEGER NOT NULL,
+    size INTEGER NOT NULL, mtime INTEGER NOT NULL, ctime INTEGER NOT NULL,
+    block INTEGER NOT NULL DEFAULT -1
+);
+CREATE TABLE issues (id INTEGER PRIMARY KEY, path TEXT, reason TEXT, block INTEGER NOT NULL DEFAULT -1);
+CREATE TABLE duplicates (id INTEGER PRIMARY KEY, digest TEXT, reclaim INTEGER, links INTEGER);
+CREATE TABLE growth (id INTEGER PRIMARY KEY, previous INTEGER, delta INTEGER, change TEXT);
+CREATE TABLE plan (rank INTEGER PRIMARY KEY, id INTEGER UNIQUE, estimate INTEGER, action TEXT, keep TEXT);
+CREATE VIEW folders AS
+SELECT f.path, p.path AS parent, f.size, f.count
+FROM folders_raw f LEFT JOIN folders_raw p ON p.id = f.parent_id;
+CREATE VIEW files AS
+SELECT r.id,
+       CASE WHEN substr(d.path, -1) IN ('\\', '/') THEN d.path || r.name ELSE d.path || '\\' || r.name END AS path,
+       d.path AS folder,
+       r.name, r.ext, r.kind,
+       sw.val AS what,
+       r.advice,
+       sr.val AS reason,
+       r.size, r.mtime, r.ctime
+FROM files_raw r
+LEFT JOIN folders_raw d ON d.id = r.folder_id
+LEFT JOIN strings sw ON sw.id = r.what_id
+LEFT JOIN strings sr ON sr.id = r.reason_id;
+"""
+INDEXES_SCHEMA = """
+CREATE UNIQUE INDEX IF NOT EXISTS folders_path ON folders_raw(path);
+CREATE INDEX IF NOT EXISTS folders_parent ON folders_raw(parent_id, size DESC);
+CREATE INDEX IF NOT EXISTS files_folder ON files_raw(folder_id);
+CREATE INDEX IF NOT EXISTS files_size ON files_raw(size DESC);
+CREATE INDEX IF NOT EXISTS files_advice ON files_raw(advice);
+CREATE INDEX IF NOT EXISTS duplicates_digest ON duplicates(digest);
+"""
 SCHEMA = TABLES_SCHEMA + INDEXES_SCHEMA
+
+
+def is_normalized(connection):
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_raw'"
+    ).fetchone() is not None
 
 RECYCLABLE = (verdict.GREEN, verdict.AMBER, '可刪除', '看情況')
 normal = verdict.normal
@@ -330,7 +373,7 @@ def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed
                                 )
                                 sz = meta.st_size
                                 file_batch.append((
-                                    entry.path, dir_path, entry.name, ext, kind, advice, reason, what,
+                                    entry.name, ext, kind, what, advice, reason,
                                     sz, meta.st_mtime_ns, getattr(meta, 'st_birthtime_ns', meta.st_ctime_ns),
                                 ))
                                 dir_size += sz
@@ -363,11 +406,18 @@ def _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed
         on_batch(*item)
 
 
-def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stage=None):
+def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stage=None, trace=None, conflict_trace=None, phase=None, cache_dir=None):
     connection.execute('PRAGMA journal_mode=WAL')
     connection.execute('PRAGMA synchronous=FULL')
     connection.execute('PRAGMA temp_store=MEMORY')
     connection.execute('PRAGMA cache_size=-65536')
+    return _scan_core(
+        connection, roots, cancel, progress, exclusions,
+        fast=fast, stage=stage, trace=trace, conflict_trace=conflict_trace, phase=phase, cache_dir=cache_dir,
+    )
+
+
+def _scan_core(connection, roots, cancel, progress, exclusions=(), *, fast=False, stage=None, trace=None, conflict_trace=None, phase=None, cache_dir=None):
     connection.executescript(TABLES_SCHEMA)
     connection.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
     policy = Policy()
@@ -377,9 +427,29 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
     files = []
     issues = []
     folder_parent = {}
-    folder_direct = {}
+    totals = {}
+    string_ids = {}
+    folder_ids = {}
+    postorder = True
     count = total = skipped = 0
     next_update = 0
+
+    write_seconds = 0.0
+    write_batches = 0
+
+    def sid(text):
+        idx = string_ids.get(text)
+        if idx is None:
+            idx = len(string_ids)
+            string_ids[text] = idx
+        return idx
+
+    def fid(folder_path):
+        idx = folder_ids.get(folder_path)
+        if idx is None:
+            idx = len(folder_ids)
+            folder_ids[folder_path] = idx
+        return idx
 
     def issue(path, reason):
         nonlocal skipped
@@ -388,20 +458,30 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
             issues.append((path, str(reason)))
 
     def flush_files():
+        nonlocal write_seconds, write_batches
         if files:
+            if trace:
+                started = time.perf_counter()
             connection.executemany(
-                'INSERT INTO files(path, folder, name, ext, kind, advice, reason, what, size, mtime, ctime) '
-                'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO files_raw(folder_id, name, ext, kind, what_id, advice, reason_id, size, mtime, ctime) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?)',
                 files,
             )
+            if trace:
+                write_seconds += time.perf_counter() - started
+                write_batches += 1
             files.clear()
 
     def on_batch(dir_path, parent_path, dir_size, dir_count, file_batch, issues_batch):
         nonlocal count, total, next_update
+        folder_id = fid(dir_path)
         folder_parent[dir_path] = parent_path
-        folder_direct[dir_path] = (dir_size, dir_count)
+        totals[dir_path] = [dir_size, dir_count]
         if file_batch:
-            files.extend(file_batch)
+            files.extend(
+                (folder_id, name, ext, kind, sid(what), advice, sid(reason), sz, mt, ct)
+                for name, ext, kind, what, advice, reason, sz, mt, ct in file_batch
+            )
             count += dir_count
             total += dir_size
         if issues_batch:
@@ -414,6 +494,15 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
             progress(count, total, skipped, dir_path)
             next_update = now + 0.2
 
+    def finish_root():
+        nonlocal write_seconds, write_batches
+        flush_files()
+        trace('root_done', root=root, files=count - count_before, skipped=skipped - skipped_before,
+              seconds=time.perf_counter() - root_started, walk_classify_write_seconds=time.perf_counter() - walk_started,
+              file_insert_seconds=write_seconds, file_insert_batches=write_batches)
+        write_seconds = 0.0
+        write_batches = 0
+
     # Eliminate overlapping roots before walking them.
     normalized = sorted({normal(path): os.path.abspath(path) for path in roots}.items(),
                         key=lambda pair: len(pair[0]))
@@ -425,11 +514,17 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
     for root in selected.values():
         if cancel.is_set():
             break
+        if trace:
+            root_started = time.perf_counter()
+            count_before, skipped_before = count, skipped
+            trace('root_start', root=root)
         try:
             if not stat.S_ISDIR(checked_stat(root, parents=True).st_mode) or normal(root) in exclusions:
                 raise OSError(t('engine.err.need_dir'))
         except OSError as error:
             issue(root, error)
+            if trace:
+                trace('root_skipped', root=root, reason=str(error))
             continue
         scandir = os.scandir
         drive, suffix = os.path.splitdrive(root)
@@ -443,11 +538,13 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
                 if stage and now - last_stage >= 0.35:
                     stage(root, t('engine.method.mft_progress', done=done, estimated=estimated), False)
                     last_stage = now
+                if phase and done == estimated:
+                    phase('merge')
 
             if stage:
                 stage(root, t('engine.method.mft_opening'), False)
             try:
-                index = ntfs.open_index(root, cancel, mft_progress)
+                index = ntfs.open_index(root, cancel, mft_progress, trace=trace, conflict_trace=conflict_trace, cache_dir=cache_dir)
                 if index is None or cancel.is_set():
                     break
                 scandir = index.scandir
@@ -460,11 +557,17 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
                 method = t('engine.method.standard_reason', reason=reason)
         elif fast:
             method = t('engine.method.mft_ntfs_only')
+        if trace:
+            walk_started = time.perf_counter()
+            trace('method', root=root, method='directory' if scandir is os.scandir else 'mft', detail=method)
         if stage:
             stage(root, method, True)
 
         if scandir is os.scandir:
+            postorder = False
             _walk_parallel(root, policy, exclusions, excluded_names, cancel, win_managed_msg, on_batch)
+            if trace:
+                finish_root()
             continue
 
         try:
@@ -488,7 +591,7 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
                     frame.entries.close()
                     stack.pop()
                     folder_parent[frame.path] = frame.parent
-                    folder_direct[frame.path] = (frame.size, frame.count)
+                    totals[frame.path] = [frame.size, frame.count]
                     continue
                 lower_name = entry.name.lower()
                 if lower_name in {'$recycle.bin', 'system volume information'}:
@@ -507,8 +610,8 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
                         kind, advice, reason, what = policy.classify(
                             entry.path, meta, frame.path, entry.name, ext, lower=lower_name, info=frame.info
                         )
-                        files.append((entry.path, frame.path, entry.name, ext, kind, advice,
-                                      reason, what, *snapshot(meta)))
+                        files.append((fid(frame.path), entry.name, ext, kind, sid(what), advice,
+                                      sid(reason), *snapshot(meta)))
                         count += 1
                         total += meta.st_size
                         frame.count += 1
@@ -522,26 +625,157 @@ def scan(connection, roots, cancel, progress, exclusions=(), *, fast=False, stag
                 frame = stack.pop()
                 frame.entries.close()
                 folder_parent[frame.path] = frame.parent
-                folder_direct[frame.path] = (frame.size, frame.count)
+                totals[frame.path] = [frame.size, frame.count]
+        if trace:
+            finish_root()
 
+    if trace:
+        started = time.perf_counter()
+    if phase:
+        phase('folders')
     flush_files()
     if issues:
         connection.executemany('INSERT INTO issues(path, reason) VALUES (?, ?)', issues)
-    totals = {path: [vals[0], vals[1]] for path, vals in folder_direct.items()}
-    for path in sorted(folder_parent, key=len, reverse=True):
+    # MFT traversal closes children before parents, including cancellation unwinding.
+    # Parallel directory workers may deliver folders in either order.
+    paths = folder_parent if postorder else sorted(folder_parent, key=len, reverse=True)
+    for path in paths:
         parent = folder_parent[path]
         if parent is not None and parent in totals:
             sz, cnt = totals[path]
             totals[parent][0] += sz
             totals[parent][1] += cnt
     if totals:
+        for path in totals:
+            fid(path)
         connection.executemany(
-            'INSERT INTO folders VALUES (?,?,?,?)',
-            ((path, folder_parent[path], sz, cnt) for path, (sz, cnt) in totals.items()),
+            'INSERT INTO folders_raw(id, path, parent_id, size, count) VALUES (?,?,?,?,?)',
+            ((folder_ids[path], path, folder_ids.get(folder_parent[path]), sz, cnt) for path, (sz, cnt) in totals.items()),
         )
-    connection.executescript(INDEXES_SCHEMA)
+    if string_ids:
+        connection.executemany(
+            'INSERT INTO strings(id, val) VALUES (?,?)',
+            ((idx, text) for text, idx in string_ids.items()),
+        )
+    if trace:
+        trace('folder_totals', seconds=time.perf_counter() - started, folders=len(totals))
+        started = time.perf_counter()
+    if phase:
+        phase('indexes')
+    for statement in INDEXES_SCHEMA.strip().rstrip(';').split(';'):
+        connection.execute(statement)
+    if trace:
+        trace('sqlite_indexes', seconds=time.perf_counter() - started)
+        started = time.perf_counter()
+    if phase:
+        phase('commit')
     connection.commit()
+    if trace:
+        trace('commit', seconds=time.perf_counter() - started)
     return count, total, skipped
+
+
+_REAL_SCAN = scan
+
+
+def scan_to_file(
+    destination,
+    roots,
+    cancel,
+    progress,
+    exclusions=(),
+    *,
+    fast=False,
+    stage=None,
+    trace=None,
+    conflict_trace=None,
+    phase=None,
+    cache_dir=None,
+    previous_db=None,
+    preview_db=None,
+    on_preview=None,
+    force_python=False,
+):
+    """Scan roots directly into a SQLite destination file using the native Rust engine when available."""
+    dest_path = Path(destination)
+    if not force_python and scan is _REAL_SCAN and native_scanner.find_binary() is not None:
+        config = native_scanner.build_config(
+            roots,
+            dest_path,
+            exclusions,
+            fast=fast,
+            preview_db=preview_db,
+            previous_db=previous_db,
+            trace=trace is not None,
+            conflict_trace=conflict_trace is not None or trace is not None,
+            schema_version=SCHEMA_VERSION,
+        )
+        return native_scanner.run_native_scan(
+            config,
+            cancel,
+            progress,
+            stage=stage,
+            phase=phase,
+            trace=trace,
+            conflict_trace=conflict_trace,
+            on_preview=on_preview,
+        )
+
+    methods = {}
+
+    def stage_wrapper(root, message, selected):
+        if selected and root:
+            methods[root] = message
+        if stage:
+            stage(root, message, selected)
+
+    connection = sqlite3.connect(str(dest_path))
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute('PRAGMA trusted_schema=OFF')
+        if scan is _REAL_SCAN:
+            connection.execute('PRAGMA journal_mode=OFF')
+            connection.execute('PRAGMA synchronous=OFF')
+            connection.execute('PRAGMA temp_store=MEMORY')
+            connection.execute('PRAGMA cache_size=-131072')
+            connection.execute('PRAGMA locking_mode=EXCLUSIVE')
+            count, total, skipped = _scan_core(
+                connection,
+                roots,
+                cancel,
+                progress,
+                exclusions,
+                fast=fast,
+                stage=stage_wrapper,
+                trace=trace,
+                conflict_trace=conflict_trace,
+                phase=phase,
+                cache_dir=cache_dir,
+            )
+            connection.execute('PRAGMA locking_mode=NORMAL')
+            connection.execute('PRAGMA journal_mode=DELETE')
+        else:
+            count, total, skipped = scan(
+                connection,
+                roots,
+                cancel,
+                progress,
+                exclusions,
+                fast=fast,
+                stage=stage_wrapper,
+                trace=trace,
+                conflict_trace=conflict_trace,
+                phase=phase,
+                cache_dir=cache_dir,
+            )
+    finally:
+        connection.close()
+    try:
+        with dest_path.open('r+b') as stream:
+            os.fsync(stream.fileno())
+    except OSError:
+        pass
+    return count, total, skipped, {'methods': methods, 'incremental': False, 'cancelled': cancel.is_set()}
 
 
 class Cancelled(Exception):
@@ -619,11 +853,18 @@ def compare(connection, minimum, cancel, progress):
     skipped = []
     checked = groups = reclaim = 0
     next_update = 0
-    candidates = connection.execute('''
-        SELECT * FROM files WHERE size IN (
-            SELECT size FROM files WHERE size >= ? GROUP BY size HAVING count(*) > 1
-        ) ORDER BY size DESC, id
-    ''', (max(1, minimum),))
+    if is_normalized(connection):
+        candidates = connection.execute('''
+            SELECT f.* FROM files f WHERE f.size IN (
+                SELECT size FROM files_raw WHERE size >= ? GROUP BY size HAVING count(*) > 1
+            ) ORDER BY f.size DESC, f.id
+        ''', (max(1, minimum),))
+    else:
+        candidates = connection.execute('''
+            SELECT * FROM files WHERE size IN (
+                SELECT size FROM files WHERE size >= ? GROUP BY size HAVING count(*) > 1
+            ) ORDER BY size DESC, id
+        ''', (max(1, minimum),))
 
     def update(path):
         nonlocal next_update
@@ -707,6 +948,8 @@ def compare(connection, minimum, cancel, progress):
 
 
 def scan_roots(connection):
+    if is_normalized(connection):
+        return sorted(normal(row['path']) for row in connection.execute('SELECT path FROM folders_raw WHERE parent_id IS NULL'))
     return sorted(normal(row['path']) for row in connection.execute('SELECT path FROM folders WHERE parent IS NULL'))
 
 
@@ -791,13 +1034,22 @@ def save_trend_summary(connection, directory, scan_date):
     target = folder / f'{scope}-{scan_date}.json'
     if target.is_file():
         return target
-    rows = connection.execute('''
-        WITH RECURSIVE top(path, parent, size, depth) AS (
-            SELECT path, parent, size, 1 FROM folders WHERE parent IS NULL
-            UNION ALL
-            SELECT f.path, f.parent, f.size, top.depth + 1 FROM folders f JOIN top ON f.parent = top.path
-            WHERE top.depth < ?)
-        SELECT path, parent, size, depth FROM top''', (TREND_DEPTH,)).fetchall()
+    if is_normalized(connection):
+        rows = connection.execute('''
+            WITH RECURSIVE top(id, path, parent, size, depth) AS (
+                SELECT id, path, NULL, size, 1 FROM folders_raw WHERE parent_id IS NULL
+                UNION ALL
+                SELECT f.id, f.path, top.path, f.size, top.depth + 1 FROM folders_raw f JOIN top ON f.parent_id = top.id
+                WHERE top.depth < ?)
+            SELECT path, parent, size, depth FROM top''', (TREND_DEPTH,)).fetchall()
+    else:
+        rows = connection.execute('''
+            WITH RECURSIVE top(path, parent, size, depth) AS (
+                SELECT path, parent, size, 1 FROM folders WHERE parent IS NULL
+                UNION ALL
+                SELECT f.path, f.parent, f.size, top.depth + 1 FROM folders f JOIN top ON f.parent = top.path
+                WHERE top.depth < ?)
+            SELECT path, parent, size, depth FROM top''', (TREND_DEPTH,)).fetchall()
     own = {row[0]: row[2] for row in rows}
     total = 0
     for path, parent, size, depth in rows:
@@ -920,10 +1172,23 @@ def cleanup_plan(connection, volume, target, cancel, allocation, progress=None):
     try:
         green_vals = verdict.db_values(verdict.GREEN)
         amber_vals = verdict.db_values(verdict.AMBER)
-        deletable = connection.execute('''
-            SELECT f.*, NULL AS keep, 'deletable' AS action FROM files f
-            WHERE f.advice IN (?, ?) AND f.path >= ? AND f.path < ? AND f.size >= ?
-            ORDER BY f.size DESC, f.id''', (*green_vals, low, high, PLAN_MINIMUM)).fetchall()
+        if is_normalized(connection):
+            deletable = connection.execute('''
+                SELECT r.id,
+                       CASE WHEN substr(d.path, -1) IN ('\\', '/') THEN d.path || r.name ELSE d.path || '\\' || r.name END AS path,
+                       d.path AS folder, r.name, r.ext, r.kind, sw.val AS what, r.advice, sr.val AS reason,
+                       r.size, r.mtime, r.ctime, NULL AS keep, 'deletable' AS action
+                FROM files_raw r
+                JOIN folders_raw d ON d.id = r.folder_id
+                LEFT JOIN strings sw ON sw.id = r.what_id
+                LEFT JOIN strings sr ON sr.id = r.reason_id
+                WHERE r.advice IN (?, ?) AND r.size >= ? AND d.path >= ? AND d.path < ?
+                ORDER BY r.size DESC, r.id''', (*green_vals, PLAN_MINIMUM, low, high)).fetchall()
+        else:
+            deletable = connection.execute('''
+                SELECT f.*, NULL AS keep, 'deletable' AS action FROM files f
+                WHERE f.advice IN (?, ?) AND f.path >= ? AND f.path < ? AND f.size >= ?
+                ORDER BY f.size DESC, f.id''', (*green_vals, low, high, PLAN_MINIMUM)).fetchall()
         # One kept copy per duplicate group: prefer a copy on another volume, then a protected one, then the oldest.
         copies = connection.execute('''
             WITH grouped AS MATERIALIZED (
@@ -991,6 +1256,14 @@ def upgrade_game_classification(db_path, cancel=None):
     try:
         current_ver = connection.execute('PRAGMA user_version').fetchone()[0]
         if current_ver >= SCHEMA_VERSION:
+            return 0
+        if current_ver >= 5:
+            with connection:
+                connection.execute('BEGIN IMMEDIATE')
+                if ((cancel is not None and cancel())
+                        or connection.execute('PRAGMA user_version').fetchone()[0] != current_ver):
+                    return 0
+                connection.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
             return 0
         policy = Policy()
         cols = 'id, path, folder, name, ext, kind, what, advice, reason, size, mtime'

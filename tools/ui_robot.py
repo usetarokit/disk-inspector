@@ -113,10 +113,10 @@ real_scan = engine.scan
 hold = {'scan': False}
 
 
-def maybe_held_scan(connection, roots, cancel, report, excluded, fast=True, stage=None):
+def maybe_held_scan(connection, roots, cancel, report, excluded, **scan_options):
     """The real scan, or one that runs until it is stopped so scenarios can act while a scan is in progress."""
     if not hold['scan']:
-        return real_scan(connection, roots, cancel, report, excluded, fast=fast, stage=stage)
+        return real_scan(connection, roots, cancel, report, excluded, **scan_options)
     scan_gate.set()
     while not cancel.is_set():
         time.sleep(0.05)
@@ -548,8 +548,15 @@ def scenario_scan_a_folder_shows_time_and_compares_with_the_last_full_scan(robot
     (SCAN_DIR / 'notes.txt').write_text('keep me', encoding='utf-8')
     robot.nav('overview')
     robot.click(robot.button(robot.app.scan_view, t('scope.choose_folder')))
-    robot.click(robot.app.scan_button)
-    robot.idle()
+    statuses = []
+    listener = robot.app.status.trace_add('write', lambda *_: statuses.append(robot.app.status.get()))
+    try:
+        robot.click(robot.app.scan_button)
+        robot.idle()
+    finally:
+        robot.app.status.trace_remove('write', listener)
+    for phase in ('folders', 'indexes', 'commit'):
+        assert any(t(f'scan.phase.{phase}') in text for text in statuses), phase
     done = t('status.scan_summary', label=t('status.scan_done'), elapsed=0.0, skipped=0, modes='').split('0.0')[0]
     assert robot.app.status.get().startswith(done), f'status after the scan: {robot.app.status.get()}'
     meta = disk_app.read_scan_metadata(DATA)
@@ -642,6 +649,8 @@ def scenario_switching_language_rebuilds_every_label(robot):
     start_code = disk_app.i18n.active_locale()
     target_code = 'zh-tw' if start_code == 'en' else 'en'
     start_label = robot.app.nav['quick'].cget('text')
+    robot.app.show('settings')
+    robot.idle()
     box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
                and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
     robot.app.language_var.set(options[target_code])
@@ -658,6 +667,8 @@ def scenario_switching_language_rebuilds_every_label(robot):
     assert t('dash.drives_title') in [text_of(w) for w in walk(dashboard.frame)] or any(
         t('dash.drives_title') in str(c.itemcget(i, 'text')) for c in walk(dashboard.frame) if isinstance(c, tk.Canvas)
         for i in c.find_all() if c.type(i) == 'text'), f'the dashboard is not in {target_code}'
+    robot.app.show('settings')
+    robot.idle()
     box = next(w for w in walk(robot.root) if isinstance(w, disk_app.ttk.Combobox)
                and str(w.cget('textvariable')) == str(robot.app.language_var) and w.winfo_viewable())
     robot.app.language_var.set(options[start_code])

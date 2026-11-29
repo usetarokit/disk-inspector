@@ -85,6 +85,46 @@ class ScanStateTests(unittest.TestCase):
     def test_clock_reads_minutes_and_hours(self):
         self.assertEqual([app.clock(s) for s in (0, 5, 65, 3725)], ['0:00', '0:05', '1:05', '1:02:05'])
 
+    def test_session_only_mode_does_not_persist_metadata_or_baseline(self):
+        self.state.keep_scan_db = Mock(get=lambda: False)
+        self.state.finish_scan(self.pending, (4, 40, 0, False, 'scope', {}))
+        self.assertEqual(self.state.database, self.pending)
+        self.assertEqual(self.state.session_scan, self.pending)
+        self.assertEqual(app.read_scan_metadata(self.directory), self.original)
+        self.state.schedule_auto_baseline.assert_not_called()
+
+    def test_scan_storage_stats_and_purge_preserves_settings_and_caches(self):
+        self.state.db.close()
+        bdir = self.directory / 'baselines'
+        tdir = self.directory / 'trends'
+        bdir.mkdir()
+        tdir.mkdir()
+        (self.directory / 'scan-prior.sqlite.seal').write_bytes(b'seal')
+        (self.directory / 'mft-C-v2.sqlite').write_bytes(b'mft12345')
+        (bdir / 'base1.sqlite').write_bytes(b'baseline1')
+        (self.directory / 'settings.json').write_text('{"language":"zh-tw"}', encoding='utf-8')
+        (self.directory / 'quick.json').write_text('{}', encoding='utf-8')
+        (self.directory / 'model-audit.sqlite').write_bytes(b'mod')
+        (tdir / 'scope-1.json').write_text('{}', encoding='utf-8')
+
+        stats = app.scan_storage_stats(self.directory)
+        self.assertGreater(stats['scan_bytes'], 0)
+        self.assertEqual(stats['baseline_bytes'], 9)
+        self.assertEqual(stats['baseline_files'], 1)
+        self.assertEqual(stats['total_bytes'], stats['scan_bytes'] + stats['baseline_bytes'])
+
+        deleted, freed = app.purge_scan_databases(self.directory)
+        self.assertEqual(deleted, stats['total_files'])
+        self.assertEqual(freed, stats['total_bytes'])
+        self.assertEqual(app.scan_storage_stats(self.directory)['total_files'], 0)
+        self.assertFalse((self.directory / 'last-scan.json').exists())
+        self.assertFalse((self.directory / 'mft-C-v2.sqlite').exists())
+        self.assertFalse((bdir / 'base1.sqlite').exists())
+        self.assertTrue((self.directory / 'settings.json').is_file())
+        self.assertTrue((self.directory / 'quick.json').is_file())
+        self.assertTrue((self.directory / 'model-audit.sqlite').is_file())
+        self.assertTrue((tdir / 'scope-1.json').is_file())
+
 
 @unittest.skipUnless(os.name == 'nt', 'Windows path normalization')
 class ShaderMigrationTests(unittest.TestCase):
@@ -97,7 +137,7 @@ class ShaderMigrationTests(unittest.TestCase):
                 with self.subTest(old_version=old_version):
                     path = Path(temp) / f'version-{old_version}.sqlite'
                     with closing(sqlite3.connect(path)) as db:
-                        db.executescript(engine.SCHEMA)
+                        db.executescript(engine.LEGACY_SCHEMA)
                         db.execute(f'PRAGMA user_version = {old_version}')
                         for folder in (cache, cache.with_name('d3dscache-other')):
                             db.execute('''INSERT INTO files(path, folder, name, ext, kind, advice, size, mtime)

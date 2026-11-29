@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import native_scanner
 from cleaners import extended, plain_path, unsafe
 from i18n import t
 
@@ -145,8 +146,8 @@ def folder_size(path, cancel):
     return size, files
 
 
-def find(root, cancel, found, progress, excluded=()):
-    """Walk root and call found(Artifact) for each build artifact."""
+def _find_python(root, cancel, found, progress, excluded=()):
+    """Walk root in Python and call found(Artifact) for each build artifact."""
     now = time.time()
     excluded = {os.path.normcase(os.path.abspath(path)) for path in excluded}
     stack = [os.path.abspath(root)]
@@ -192,6 +193,51 @@ def find(root, cancel, found, progress, excluded=()):
             size, files = folder_size(path, cancel)
             idle = int((now - latest) // DAY) if latest else 0
             found(Artifact(path, folder, stack_name, label, size, files, max(0, idle), rebuild, heavy))
+
+
+def _artifact_from_rust(ev):
+    label = t(ev['label_key'], name=ev['name']) if ev.get('label_named') else t(ev['label_key'])
+    rebuild = t(ev['rebuild']) if ev.get('rebuild_is_key') else ev['rebuild']
+    return Artifact(
+        path=ev['path'],
+        project=ev['project'],
+        stack=ev['stack'],
+        label=label,
+        size=int(ev['size']),
+        files=int(ev['files']),
+        idle_days=int(ev['idle_days']),
+        rebuild=rebuild,
+        heavy=bool(ev['heavy']),
+    )
+
+
+def find_many(roots, cancel, found, progress, excluded=(), *, force_python=False):
+    """Walk all project roots (in parallel native Rust when available) and call found(Artifact)."""
+    roots = [os.path.abspath(str(r)) for r in roots if not cancel.is_set()]
+    if not roots or cancel.is_set():
+        return
+    if not force_python and native_scanner.find_binary() is not None:
+        ok = native_scanner.run_scan_projects(
+            roots,
+            excluded,
+            cancel,
+            on_artifact=lambda ev: found(_artifact_from_rust(ev)),
+            on_progress=progress,
+        )
+        if ok:
+            return
+    for root in roots:
+        if cancel.is_set():
+            return
+        _find_python(root, cancel, found, progress, excluded)
+
+
+def find(root, cancel, found, progress, excluded=(), *, force_python=False):
+    """Walk root and call found(Artifact) for each build artifact."""
+    if force_python:
+        _find_python(root, cancel, found, progress, excluded)
+    else:
+        find_many([root], cancel, found, progress, excluded, force_python=False)
 
 
 def still_artifact(path):

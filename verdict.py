@@ -17,6 +17,7 @@ import windows
 from i18n import t
 
 GREEN, AMBER, RED = 'green', 'amber', 'red'
+RULES_VERSION = 1
 LEGACY_VERDICTS = {'可刪除': GREEN, '看情況': AMBER, '不能刪': RED}
 LEVEL = {GREEN: 'green', AMBER: 'amber', RED: 'red'}
 DAY = 86400
@@ -108,6 +109,7 @@ GAMES = (
     ('wargaming.net', 'Wargaming'), ('garena', 'Garena'),
     ('ncsoft', 'NCSOFT'), ('nexon', 'Nexon'), ('pearlabyss', 'Pearl Abyss'),
 )
+GAME_PLATFORMS = dict(GAMES)
 GAME_SUBFOLDERS = {
     'steamapps': ('common',),
     'hoyoplay': ('games',),
@@ -313,13 +315,13 @@ class Judge:
         for index, part in enumerate(parts):
             if part in DEPENDENCIES and 'dependency' not in info:
                 info['dependency'] = t(DEPENDENCIES[part])
-            for marker, platform in GAMES:
-                if part == marker and 'game' not in info and 'appdata' not in parts and not info.get('appdata'):
-                    subfolders = GAME_SUBFOLDERS.get(marker, ())
-                    skip = 2 if subfolders and parts[index + 1:index + 2] in tuple((s,) for s in subfolders) else 1
-                    position = index + 1 + skip
-                    title = original[position] if position < len(original) else ''
-                    info['game'] = t('verdict.game_titled', platform=platform, title=title) if title else t('verdict.game', platform=platform)
+            platform = GAME_PLATFORMS.get(part)
+            if platform and 'game' not in info and 'appdata' not in parts and not info.get('appdata'):
+                subfolders = GAME_SUBFOLDERS.get(part, ())
+                skip = 2 if index + 1 < len(parts) and parts[index + 1] in subfolders else 1
+                position = index + 1 + skip
+                title = original[position] if position < len(original) else ''
+                info['game'] = t('verdict.game_titled', platform=platform, title=title) if title else t('verdict.game', platform=platform)
             if part == 'hub' and index and parts[index - 1] == 'huggingface' and len(parts) > index + 1:
                 repo = parts[index + 1]
                 if repo.startswith(('models--', 'datasets--', 'spaces--')):
@@ -459,6 +461,106 @@ class Judge:
         personal_key = info.get('personal')
         location = self._t_personal.get(personal_key, self._t_other_label) if personal_key else self._t_other_label
         return kind, f'{location}{cloud}', AMBER, self._t_fallback_reason
+
+    def export_config(self):
+        """Export resolved roots and localized strings for the native Rust scanner."""
+        return {
+            'shader_roots': list(self.shader_roots),
+            'shader_name': self.shader_target.name,
+            'shader_reason': t('verdict.cache_reason', note=self.shader_target.note),
+            'green_roots': [
+                {'root': root, 'name': target.name, 'reason': t('verdict.cache_reason', note=target.note)}
+                for root, target in self.green_roots
+            ],
+            'amber_roots': [
+                {'root': root, 'name': target.name, 'reason': t('verdict.cache_reason', note=target.note)}
+                for root, target in self.amber_roots
+            ],
+            'red_roots': [{'root': root, 'label': lbl} for root, lbl in self.red_roots],
+            'program_data': self.program_data,
+            'program_data_label': t('verdict.root.program_data'),
+            'appdata': self.appdata,
+            'personal': [{'root': root, 'label': key} for root, key in self.personal.items()],
+            'strings': {
+                'red_reason': self._t_red_reason,
+                'game_reason': self._t_game_reason,
+                'appdata_what': self._t_appdata_what,
+                'appdata_reason': self._t_appdata_reason,
+                'fallback_reason': self._t_fallback_reason,
+                'other_label': self._t_other_label,
+                'cloud_suffix': self._t_cloud_suffix,
+                'media_reason': self._t_media_reason,
+                'archive_reason': self._t_archive_reason,
+                'db_reason': self._t_db_reason,
+                'dep_reason': self._t_dep_reason,
+                'build_what': self._t_build_what,
+                'build_reason': self._t_build_reason,
+                'pycache_what': self._t_pycache_what,
+                'pycache_reason': self._t_pycache_reason,
+                'dmp_what': self._t_dmp_what,
+                'dmp_reason': self._t_dmp_reason,
+                'tmp_what': self._t_tmp_what,
+                'tmp_reason': self._t_tmp_reason,
+                'log_what': self._t_log_what,
+                'log_reason': self._t_log_reason,
+                'installer_what': self._t_installer_what,
+                'installer_reason': self._t_installer_reason,
+                'backup_what': self._t_backup_what,
+                'backup_reason': self._t_backup_reason,
+                'ai_model_what': self._t_ai_model_what,
+                'ai_model_reason': self._t_ai_model_reason,
+                'vm_what': self._t_vm_what,
+                'vm_reason': self._t_vm_reason,
+                'docker_what': self._t_docker_what,
+                'docker_reason': self._t_docker_reason,
+                'wsl_what': self._t_wsl_what,
+                'wsl_reason': self._t_wsl_reason,
+                'outlook_what': self._t_outlook_what,
+                'outlook_pst_reason': self._t_outlook_pst_reason,
+                'outlook_ost_reason': self._t_outlook_ost_reason,
+                'ollama_what': self._t_ollama_what,
+                'ollama_reason': self._t_ollama_reason,
+                'lmstudio_what': self._t_lmstudio_what,
+                'lmstudio_reason': self._t_lmstudio_reason,
+                'comfy_temp_what': self._t_comfy_temp_what,
+                'comfy_temp_reason': self._t_comfy_temp_reason,
+                'comfy_output_what': self._t_comfy_output_what,
+                'comfy_output_reason': self._t_comfy_output_reason,
+                'dl_installer_old': self._t_dl_installer_old,
+                'dl_archive_old': self._t_dl_archive_old,
+                'dl_installer_new': self._t_dl_installer_new,
+                'dl_archive_new': self._t_dl_archive_new,
+                'dl_new_reason': self._t_dl_new_reason,
+                'game_file_reason': self._t_game_file_reason,
+                'hf_what_tpl': t('verdict.hf_what', kind='{kind}', repo='{repo}'),
+                'hf_reason_tpl': t('verdict.hf_reason', kind='{kind}', repo='{repo}'),
+                'hf_cat_model': t('ai.cat_model'),
+                'hf_cat_dataset': t('ai.cat_dataset'),
+                'ai_model_cat_what_tpl': t('verdict.ai_model_cat_what', cat='{cat}'),
+                'ai_model_cat_reason': t('verdict.ai_model_cat_reason'),
+                'game_titled_tpl': t('verdict.game_titled', platform='{platform}', title='{title}'),
+                'game_tpl': t('verdict.game', platform='{platform}'),
+                'game_standalone_titled_tpl': t('verdict.game_standalone_titled', title='{title}'),
+                'game_standalone': t('verdict.game_standalone'),
+                'dep_what_tpl': t('verdict.dep_what', dep='{dep}'),
+                'dl_old_reason_tpl': t('verdict.dl_old_reason', days='{days}'),
+                'game_file_what_tpl': t('verdict.game_file_what', cloud='{cloud}'),
+                'personal_media_what_tpl': t('verdict.personal_media_what', kind='{kind}', cloud='{cloud}'),
+                'archive_what_tpl': t('verdict.archive_what', cloud='{cloud}'),
+                'db_what_tpl': t('verdict.db_what', cloud='{cloud}'),
+                'personal_labels': dict(self._t_personal),
+                'type_labels': dict(self._t_type_labels),
+                'dep_labels': {k: t(v) for k, v in DEPENDENCIES.items()},
+                'comfy_cat_labels': {k: comfy_category_label(k) for k in COMFY_CATEGORIES},
+                'system_files': {
+                    k: {
+                        'what': t(what_key),
+                        'reason': t('verdict.sys.memory_dmp_reason') if reason_key is None else t(reason_key),
+                    }
+                    for k, (what_key, reason_key) in SYSTEM_FILES.items()
+                },
+            },
+        }
 
 
 def describe(what, v):

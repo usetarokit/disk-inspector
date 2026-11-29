@@ -22,22 +22,22 @@ The app opens on a dashboard: free space on each fixed drive, caches that are sa
 
 [![Dashboard with drive usage, cleanup figures, suggested next steps and the space trend (demo data)](docs/images/dashboard-en.png)](docs/images/dashboard-en.png)
 
-### Install v0.3.2
+### Install v0.3.3
 
-Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.3), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
 
 | Edition | Getting started |
 | --- | --- |
-| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.2.exe`, complete the wizard, then open **TaroDisk** from Start (v0.3.2 binaries still carry the `TaroKit Disk Inspector` filename). |
-| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.2.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.3.exe`, complete the wizard, then open **TaroDisk** from Start (v0.3.3 binaries still carry the `TaroKit Disk Inspector` filename). |
+| Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.3.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
 | Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
 
-> **Windows SmartScreen:** The v0.3.2 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
+> **Windows SmartScreen:** The v0.3.3 installer is unsigned. Windows may show “Windows protected your PC” the first time you open it. If you obtained the installer from a source you trust and want to continue, select **More info → Run anyway**.
 
 **Install from PowerShell.** Open PowerShell in the folder containing the installer and run the command below. It waits for silent installation to finish. Open the app from Start afterward.
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.3.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### First scan
@@ -143,22 +143,22 @@ TaroDisk（磁碟巡覽）協助 Windows 開發者與本機 AI 使用者找出�
 
 [![儀表板顯示磁碟用量、清理指標、建議下一步與空間趨勢（示範資料）](docs/images/dashboard-zh-tw.png)](docs/images/dashboard-zh-tw.png)
 
-### 安裝 v0.3.2
+### 安裝 v0.3.3
 
-從 [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+從 [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.3) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
 
 | 方式 | 操作 |
 | --- | --- |
-| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroDisk**（v0.3.2 安裝檔與執行檔仍沿用原檔名）。 |
-| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.2.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.3.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroDisk**（v0.3.3 安裝檔與執行檔仍沿用原檔名）。 |
+| 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.3.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
 | 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
 
-> **Windows SmartScreen 提示：** v0.3.2 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
+> **Windows SmartScreen 提示：** v0.3.3 安裝檔尚未使用程式碼簽章憑證簽署。首次開啟時，Windows 可能顯示「Windows 已保護您的電腦」。確認安裝檔來自可信來源後，可點選「其他資訊」→「仍要執行」繼續安裝。
 
 **PowerShell 靜默安裝。** 在安裝檔所在的資料夾開啟 PowerShell 並執行以下指令。安裝完成後，從開始功能表開啟程式。
 
 ```powershell
-Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.2.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
+Start-Process -Wait -FilePath ".\TaroKit-DiskInspector-Setup-0.3.3.exe" -ArgumentList "/VERYSILENT","/NORESTART","/SP-"
 ```
 
 ### 設計與建置
@@ -266,3 +266,22 @@ py -3.12 -m venv .venv
 Copyright © 2026 TaroKit。本專案採用 [GNU General Public License v3.0](LICENSE) 授權。
 
 `assets/` 內的 TaroKit 名稱、標誌與吉祥物圖像不隨程式碼授權，未經許可不得用於重製品牌或暗示官方背書。
+
+### CLI 掃描與效能紀錄
+
+在專案目錄以 PowerShell 執行下列指令。掃描整顆本機 NTFS 磁碟時，以系統管理員開啟 PowerShell 可嘗試 MFT 快掃。子目錄使用一般掃描。
+
+```powershell
+py -3.12 scan_cli.py C:\ D:\ --log scan-detail.jsonl
+py -3.12 scan_cli.py C:\Windows\System32
+```
+
+`--log FILE` 會建立新的 UTF-8 JSON Lines 檔，請為每次測試指定新檔名。`--standard` 可強制一般掃描，方便在相同磁碟與權限下比較。CLI 使用獨立暫存資料庫，結束後清除，既有 UI 掃描紀錄會保留。一般 UI 掃描和省略 `--log` 的 CLI 掃描均不寫診斷紀錄。
+
+同一個父目錄與檔名若對應多筆 MFT 記錄，掃描會略過該路徑，繼續處理其他項目。被略過的路徑不會進入這份掃描的清理清單；若是目錄，也會略過其子樹。UI 僅在遇到此情況時追加寫入 `%LOCALAPPDATA%\TaroKit\DiskInspector\mft-conflicts.jsonl`。CLI 的 `--log` 也包含這些事件。`mft_name_conflict` 記錄候選識別碼，遇到可達路徑時，`mft_name_resolution` 另記核對當下的 Windows 識別碼及略過結果。識別碼包含記錄序號，後續核對無法追溯確切的變更時間。
+
+- `method` 記錄每個根目錄實際採用的 `mft` 或 `directory`，以及選擇原因。
+- `mft_attempt` 的 `read_seconds` 包含區塊讀取與複製，`setup_parse_build_seconds` 包含開啟磁碟、解析、建立記憶體索引與進度通知。失敗的嘗試也會留下耗時與已讀位元組數。
+- `root_done` 記錄每個根目錄的檔案數、略過數及耗時。`walk_classify_write_seconds` 包含走訪、分類和批次寫入，`file_insert_seconds` 是其中 SQLite 寫入呼叫的累計時間。一般掃描的走訪執行緒與寫入可能同時工作，這兩個時間不能相加，也無法單靠相減算出分類的 CPU 時間。
+- `folder_totals`、`sqlite_indexes` 和 `commit` 是整次掃描共用的最後階段。索引在同一筆交易中建立，最後的交易提交另計於 `commit`。
+- `complete` 是 CLI 掃描總時間，包含暫存資料庫的關閉與清除。比較前後速度時，使用同一範圍、同一權限，並區分首次和快取後的掃描。

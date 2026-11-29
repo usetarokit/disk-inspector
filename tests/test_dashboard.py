@@ -134,9 +134,11 @@ class DashboardTrendTests(unittest.TestCase):
         """folders: {path: (parent, total size including subfolders)}"""
         connection = engine.connect(self.directory / f'{captured}.sqlite')
         connection.executescript(engine.SCHEMA)
-        rows = [(root, None, folders[root][1], 0)]
-        rows += [(path, parent, size, 0) for path, (parent, size) in folders.items() if path != root]
-        connection.executemany('INSERT INTO folders VALUES (?,?,?,?)', rows)
+        ordered = [root] + [p for p in folders if p != root]
+        ids = {path: idx for idx, path in enumerate(ordered)}
+        rows = [(ids[path], path, ids.get(folders[path][0]) if path != root else None, folders[path][1], 0)
+                for path in ordered]
+        connection.executemany('INSERT INTO folders_raw(id, path, parent_id, size, count) VALUES (?,?,?,?,?)', rows)
         connection.commit()
         engine.save_trend_summary(connection, self.directory, captured)
         connection.close()

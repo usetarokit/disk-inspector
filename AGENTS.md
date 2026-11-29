@@ -1,4 +1,4 @@
-# Project Rules for AI Agents (TaroKit Disk Inspector)
+# Project Rules for AI Agents (TaroDisk)
 
 ## Internationalization (i18n) — Mandatory
 

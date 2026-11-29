@@ -28,6 +28,24 @@ if (-not $InnoCompiler) {
 if ($RequireInstaller -and -not $InnoCompiler) { throw 'Inno Setup 6 compiler not found.' }
 
 Write-Host "Building TaroKit Disk Inspector $version"
+$cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+if (-not $cargoCmd) {
+    $fallbackCargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
+    if (Test-Path -LiteralPath $fallbackCargo -PathType Leaf) {
+        $cargoExe = $fallbackCargo
+    } else {
+        throw 'Rust cargo compiler not found.'
+    }
+} else {
+    $cargoExe = $cargoCmd.Source
+}
+& $cargoExe build --release --locked --manifest-path 'native\tarodisk-scanner\Cargo.toml'
+if ($LASTEXITCODE -ne 0) { throw 'Native Rust scanner build failed.' }
+$scannerBin = Join-Path $PSScriptRoot 'native\tarodisk-scanner\target\release\tarodisk-scanner.exe'
+if (-not (Test-Path -LiteralPath $scannerBin -PathType Leaf)) {
+    throw "Expected native scanner executable at $scannerBin"
+}
+
 & $PythonExe -c "import struct, sys; assert sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8; import blake3"
 if ($LASTEXITCODE -ne 0) { throw 'Use Windows x64 Python 3.12 with requirements-build.txt installed.' }
 & $PythonExe check_i18n.py
