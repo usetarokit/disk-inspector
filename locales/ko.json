@@ -1,7 +1,7 @@
 {
-  "app.title": "TaroKit AI 개발자 디스크 분석기",
-  "app.brand_name": "AI 개발자 디스크 분석기",
-  "app.brand_sidebar": "AI 개발자\n디스크 분석기",
+  "app.title": "TaroDisk",
+  "app.brand_name": "TaroDisk",
+  "app.brand_sidebar": "TaroDisk",
   "app.tagline": "RAM이랑 SSD가 너무 비싸요!",
   "app.splash_starting": "시작하는 중…",
   "app.startup_failed": "시작 실패",

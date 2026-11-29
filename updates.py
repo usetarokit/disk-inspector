@@ -12,7 +12,7 @@ import urllib.request
 
 import i18n
 
-RELEASE_URL = 'https://tarokit.com/disk-inspector/release.json'
+RELEASE_URL = 'https://tarokit.com/tarodisk/release.json'
 CHECK_INTERVAL = 24 * 3600
 TIMEOUT = 8
 
@@ -78,13 +78,13 @@ def _allowed_url(url, fallback='https://tarokit.com/'):
     host = (parsed.hostname or '').lower()
     if host in _ALLOWED_HOSTS:
         return url
-    if host == 'github.com' and parsed.path.startswith('/usetarokit/disk-inspector'):
+    if host == 'github.com' and parsed.path.startswith(('/usetarokit/tarodisk', '/usetarokit/disk-inspector')):
         return url
     return fallback
 
 
 def _get(url: str) -> dict:
-    request = urllib.request.Request(url, headers={'User-Agent': 'TaroKitDiskInspector', 'Accept': 'application/json'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'TaroDisk', 'Accept': 'application/json'})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         data = json.loads(response.read(64 * 1024).decode('utf-8'))
     if not isinstance(data, dict):

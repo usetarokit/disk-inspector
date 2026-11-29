@@ -1,7 +1,7 @@
 {
-  "app.title": "TaroKit AI開発者ディスクインスペクター",
-  "app.brand_name": "AI開発者ディスクインスペクター",
-  "app.brand_sidebar": "AI開発者\nディスクインスペクター",
+  "app.title": "TaroDisk",
+  "app.brand_name": "TaroDisk",
+  "app.brand_sidebar": "TaroDisk",
   "app.tagline": "メモリもSSDも高すぎる！",
   "app.splash_starting": "起動中…",
   "app.startup_failed": "起動に失敗しました",

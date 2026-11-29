@@ -1,4 +1,4 @@
-"""Generate anonymized, populated screenshots of Disk Inspector for all 8 locales.
+"""Generate anonymized, populated screenshots of TaroDisk for all 8 locales.
 
 Captures 5 pages per locale (dashboard, quick-clean, projects, ai-models, games) with made-up demo data,
 using an isolated temporary LOCALAPPDATA so real user data and paths never appear.
@@ -6,7 +6,7 @@ using an isolated temporary LOCALAPPDATA so real user data and paths never appea
 Usage (from the repo root):
     py -3.12 tools/capture_screenshots.py [--out <folder>] [--locales zh-tw,en]
 
-Writes <page>-<locale>.png to --out (default: ../luck/src/software/disk-inspector, the website's
+Writes <page>-<locale>.png to --out (default: ../luck/src/software/tarodisk, the website's
 screenshot folder) and refreshes the README images in docs/images (zh-tw and en).
 The update check is switched off, so nothing is sent to tarokit.com.
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 
 REPO = Path(__file__).resolve().parents[1]
-OUT_DIR = REPO.parent / 'luck' / 'src' / 'software' / 'disk-inspector'
+OUT_DIR = REPO.parent / 'luck' / 'src' / 'software' / 'tarodisk'
 DOCS_DIR = REPO / 'docs' / 'images'
 sys.path.insert(0, str(REPO))
 

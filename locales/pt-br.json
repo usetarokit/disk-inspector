@@ -1,7 +1,7 @@
 {
-  "app.title": "TaroKit Inspetor de Disco para Devs de IA",
-  "app.brand_name": "Inspetor de Disco para Devs de IA",
-  "app.brand_sidebar": "Inspetor de Disco\npara Devs de IA",
+  "app.title": "TaroDisk",
+  "app.brand_name": "TaroDisk",
+  "app.brand_sidebar": "TaroDisk",
   "app.tagline": "RAM e SSD estão caros demais!",
   "app.splash_starting": "Iniciando…",
   "app.startup_failed": "Falha ao Iniciar",

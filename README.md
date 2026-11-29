@@ -1,8 +1,8 @@
-# TaroKit Disk Inspector
+# TaroDisk
 
 [English](#english) · [正體中文](#正體中文)
 
-![TaroKit Disk Inspector — 磁碟巡覽](docs/images/disk-inspector-banner.png)
+![TaroDisk — 磁碟巡覽](docs/images/tarodisk-banner.png)
 
 ## English
 
@@ -24,11 +24,11 @@ The app opens on a dashboard: free space on each fixed drive, caches that are sa
 
 ### Install v0.3.2
 
-Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
+Download the installer or portable ZIP from [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.2), then choose a method below. Both packaged editions include the runtime and support x64-compatible Windows 10 and 11.
 
 | Edition | Getting started |
 | --- | --- |
-| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.2.exe`, complete the wizard, then open **TaroKit Disk Inspector** from Start. |
+| Installer | Double-click `TaroKit-DiskInspector-Setup-0.3.2.exe`, complete the wizard, then open **TaroDisk** from Start (v0.3.2 binaries still carry the `TaroKit Disk Inspector` filename). |
 | Portable | Extract all of `TaroKit-DiskInspector-Portable-0.3.2.zip` together. Run `TaroKitDiskInspector.exe` inside the extracted folder. |
 | Source | Install Windows Python 3.12 with Tk and the Python launcher. From the folder containing `app.py`, run `py -3.12 app.py` or double-click `Start Disk Inspector.cmd`. |
 
@@ -77,7 +77,7 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 
 ✅ Offered · 🟡 Partial or conditional · ➖ Not listed on official pages, or not offered
 
-| Aspect | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
+| Aspect | TaroDisk | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
 | --- | --- | --- | --- | --- | --- |
 | Price & license | ✅ Free, open source (GPL-3.0), commercial use included | 🟡 Free (personal) / Paid (commercial) | ✅ Free, open source (GPL) | ✅ Free, open source (MIT), optional Pro | 🟡 Free edition: personal, non-commercial only |
 | Tech stack | Python + Tk (+ Rust BLAKE3) | Native app | Native C++ | Rust + Tauri 2 | Windows desktop app |
@@ -93,7 +93,7 @@ The packaged Python runtime includes its license at `_internal/licenses/python/L
 
 “Not listed” means the official pages read in November 2026 did not mention it, not that it is certainly missing. This table covers only the tools shown; some newer open-source tools also clean developer caches or AI models. Sources: [WizTree](https://diskanalyzer.com/guide) · [WinDirStat](https://github.com/windirstat/windirstat) · [DiskRaptor](https://github.com/SunMe1977/DiskRaptor) · [TreeSize editions](https://www.jam-software.com/treesize/editions.shtml)
 
-> Consider WizTree or DiskRaptor if you mainly want general-purpose disk scanning, a 3D view, or macOS/Linux support. Choose Disk Inspector if you want Windows-focused cleanup guidance for developer caches, local AI models, and PC games.
+> Consider WizTree or DiskRaptor if you mainly want general-purpose disk scanning, a 3D view, or macOS/Linux support. Choose TaroDisk if you want Windows-focused cleanup guidance for developer caches, local AI models, and PC games.
 
 ### Design inspiration
 
@@ -127,7 +127,7 @@ The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for reb
 
 ## 正體中文
 
-磁碟巡覽協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容；「遊戲空間」頁則不用掃描就能看出每款 PC 遊戲佔多少空間。
+TaroDisk（磁碟巡覽）協助 Windows 開發者與本機 AI 使用者找出佔空間的檔案，並說明清理後可能需要重新下載或重建哪些內容；「遊戲空間」頁則不用掃描就能看出每款 PC 遊戲佔多少空間。
 
 [![一鍵清理的正體中文介面，列出可釋放空間、安全程度及清理方式](docs/images/quick-clean.png)](docs/images/quick-clean.png)
 
@@ -145,11 +145,11 @@ The TaroKit name, logo, and mascot artwork in `assets/` are not licensed for reb
 
 ### 安裝 v0.3.2
 
-從 [GitHub Releases](https://github.com/usetarokit/disk-inspector/releases/tag/v0.3.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
+從 [GitHub Releases](https://github.com/usetarokit/tarodisk/releases/tag/v0.3.2) 下載安裝版或可攜版，適用於相容 x64 的 Windows 10／11。安裝版與可攜版均內含 Python。
 
 | 方式 | 操作 |
 | --- | --- |
-| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroKit Disk Inspector**。 |
+| 安裝版 | 雙擊 `TaroKit-DiskInspector-Setup-0.3.2.exe`，依精靈完成安裝，再從開始功能表開啟 **TaroDisk**（v0.3.2 安裝檔與執行檔仍沿用原檔名）。 |
 | 可攜版 | 將 `TaroKit-DiskInspector-Portable-0.3.2.zip` 完整解壓縮到同一資料夾，執行其中的 `TaroKitDiskInspector.exe`。 |
 | 原始碼 | 安裝包含 Tk 與 Python 啟動器的 Windows 版 Python 3.12，在含有 `app.py` 的資料夾執行 `py -3.12 app.py` 或雙擊 `Start Disk Inspector.cmd`。 |
 
@@ -227,7 +227,7 @@ py -3.12 -m venv .venv
 
 ✅ 有提供 · 🟡 部分提供或有條件 · ➖ 官方頁面未列出或未提供
 
-| 比較項目 | TaroKit Disk Inspector | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
+| 比較項目 | TaroDisk | WizTree | WinDirStat | DiskRaptor | TreeSize Free |
 | --- | --- | --- | --- | --- | --- |
 | 價格與授權 | ✅ 免費開源（GPL-3.0），商用也免費 | 🟡 個人免費／商用付費 | ✅ 免費開源（GPL） | ✅ 免費開源（MIT），另有選購 Pro | 🟡 免費版限個人非商用 |
 | 技術架構 | Python + Tk（重複比對用 Rust BLAKE3） | 原生程式 | 原生 C++ | Rust + Tauri 2 | Windows 桌面程式 |
@@ -243,7 +243,7 @@ py -3.12 -m venv .venv
 
 「未列出」指查證時（2026 年 11 月）所讀的官方頁面沒有寫到，不代表一定沒有。本表只比較上列工具；部分較新的開源工具也提供開發快取或 AI 模型清理。 資料來源：[WizTree](https://diskanalyzer.com/guide) · [WinDirStat](https://github.com/windirstat/windirstat) · [DiskRaptor](https://github.com/SunMe1977/DiskRaptor) · [TreeSize 版本比較](https://www.jam-software.com/treesize/editions.shtml)
 
-> 若主要需要通用磁碟掃描、3D 檢視，或要在 macOS／Linux 使用，WizTree 與 DiskRaptor 值得考慮；若主要在 Windows 整理開發快取、本機 AI 模型與 PC 遊戲且希望先看安全建議，Disk Inspector 會更貼近需求。
+> 若主要需要通用磁碟掃描、3D 檢視，或要在 macOS／Linux 使用，WizTree 與 DiskRaptor 值得考慮；若主要在 Windows 整理開發快取、本機 AI 模型與 PC 遊戲且希望先看安全建議，TaroDisk 會更貼近需求。
 
 ### 設計啟發
 
